@@ -1,0 +1,7 @@
+# Netlify-site ijsberen-boom: https://ijsberen-boom.netlify.app
+#   /                  → schermvullende watertemperatuur (website/index.html)
+#   /api/temperatuur   → JSON met de meest recente temperatuur (netlify/functions/temperatuur.mjs)
+#   /api/bronnen       → JSON met de laatste meting van elk van de drie clouddiensten (voor /test.html)
+[build]
+  publish = "website"
+  functions = "netlify/functions"

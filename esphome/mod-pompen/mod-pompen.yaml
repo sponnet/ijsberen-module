@@ -1,0 +1,98 @@
+# IJsberen-module – relais "Pompen hoog debiet"
+#
+# Eén relais op een ESP32, te bedienen via een eigen webpagina op het IP-adres van de
+# module (http://mod-pompen.local): alleen een aan/af-knop en de status.
+# Ook zichtbaar in Home Assistant (native API).
+#
+# Gebruikt dezelfde geheimen als mod-dulcopool (Wi-Fi, web- en API-sleutels): secrets.yaml in
+# deze map is een link naar ../secrets.yaml. Dit bestand bevat zelf geen geheimen en mag in git.
+#
+# Vanop de Mac (in deze map):
+#   esphome run mod-pompen.yaml --device /dev/cu.usbserial-XXXX   # via USB
+#   esphome run mod-pompen.yaml --device mod-pompen.local         # via Wi-Fi (versleuteld)
+#
+# In de ESPHome Device Builder (Home Assistant): kopieer eerst de map pompen-ui/ naar
+# /config/esphome/pompen-ui/ (bv. met de add-on Samba share), plak dan dit bestand bij het
+# apparaat mod-pompen → "Save" → "Install". Zie README §9.5.
+
+substitutions:
+  device_name: mod-pompen
+  relais_naam: "Pompen hoog debiet"
+
+  # GPIO2 stuurt ook de ingebouwde blauwe LED van het ESP32-devboard aan: LED aan = relais aan
+  # (bij relais_inverted: "false"). GPIO2 is laag tijdens het opstarten, dus het relais
+  # klikt niet kort aan bij een herstart.
+  # Let op: GPIO2 is een strapping-pin. Lukt flashen via USB niet met het relais aangesloten,
+  # koppel IN dan even los (flashen via Wi-Fi werkt altijd). Zonder LED-feedback: GPIO26.
+  relais_pin: GPIO2
+  # De meeste goedkope relaismodules (met optocoupler, "low level trigger") schakelen
+  # in bij een LAAG signaal: zet dan op "true". Module met "high level trigger": "false".
+  relais_inverted: "false"
+
+esphome:
+  name: ${device_name}
+  friendly_name: Pompen hoog debiet
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+      priority: 2
+    - ssid: !secret wifi_ssid_2
+      password: !secret wifi_password_2
+      priority: 1
+  ap:
+    ssid: "${device_name} fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    # Versleutelde OTA met dezelfde sleutel als de API (api_encryption_key); geen apart
+    # OTA-wachtwoord meer. Vereist ESPHome 2026.9 of nieuwer. Draait er nog oudere firmware op
+    # de module, flash dan één keer via USB (of zet tijdelijk allow_plaintext_upload: true).
+    encryption: {}
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+# Eigen webpagina: versie 3 van de webserver, maar zonder de standaardinterface van ESPHome
+# (js_url leeg), dus niets van internet. De module serveert alleen onze eigen CSS (/0.css) en
+# JavaScript (/0.js); het script bouwt de knop en volgt de status live via /events.
+web_server:
+  port: 80
+  version: 3
+  css_url: ""
+  js_url: ""
+  css_include: pompen-ui/pompen.css
+  js_include: pompen-ui/pompen.js
+  # Geen firmware-upload via de webpagina (/update): die is niet versleuteld. Flashen gaat
+  # via de Device Builder of esphome run (versleutelde OTA) of via USB.
+  ota: false
+  auth:
+    type: digest   # wachtwoord gaat niet leesbaar over het netwerk (standaard vanaf ESPHome 2027.1)
+    username: admin
+    password: !secret web_password
+
+switch:
+  - platform: gpio
+    id: relais
+    name: ${relais_naam}
+    icon: mdi:pump
+    pin:
+      number: ${relais_pin}
+      inverted: ${relais_inverted}
+      ignore_strapping_warning: true
+    # Na stroomuitval of herstart altijd UIT: de pompen starten nooit vanzelf.
+    restore_mode: ALWAYS_OFF

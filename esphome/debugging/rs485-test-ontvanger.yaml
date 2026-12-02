@@ -1,0 +1,120 @@
+# RS-485-test, deel 2 van 2: de ONTVANGER (Modbus-slave, adres 1).
+#
+# Test de H28-modules en de bedrading zonder de DULCOPOOL: twee ESP32's met elk een H28,
+# verbonden via A+/B−/GND. De zender (rs485-test-zender.yaml) vraagt elke 3 s registers op
+# en schrijft een teller naar deze ontvanger. Werkt alles, dan zie je in beide logs de waarden
+# van de andere kant. Bedrading en uitleg: README §9.6.3.
+#
+#   esphome run rs485-test-ontvanger.yaml --device /dev/cu.usbserial-XXXX
+#   logs: http://rs485-test-ontvanger.local  (admin / web_password)
+
+substitutions:
+  device_name: rs485-test-ontvanger
+  # Moet gelijk zijn aan de zender. Lukt 1200 niet, probeer 9600 (in beide bestanden).
+  baud: "1200"
+
+esphome:
+  name: ${device_name}
+  friendly_name: RS-485-test ontvanger
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+      priority: 2
+    - ssid: !secret wifi_ssid_2
+      password: !secret wifi_password_2
+      priority: 1
+  ap:
+    ssid: "${device_name} fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    encryption: {}   # zelfde sleutel als de API (api_encryption_key), zoals mod-dulcopool
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+web_server:
+  port: 80
+  auth:
+    username: admin
+    password: !secret web_password
+
+# Zelfde bedrading als in het kastje: H28 RXD ← GPIO17, H28 TXD → GPIO16.
+uart:
+  id: rs485_uart
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: ${baud}
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+
+modbus:
+  id: modbus_bus
+  uart_id: rs485_uart
+  role: server
+
+globals:
+  - id: vragen
+    type: uint32_t
+    initial_value: "0"
+  - id: ontvangen
+    type: uint16_t
+    initial_value: "0"
+
+modbus_server:
+  - id: ontvanger
+    modbus_id: modbus_bus
+    address: 1
+    registers:
+      # 40001: aantal beantwoorde leesvragen (telt bij elke vraag van de zender)
+      - address: 0x0000
+        value_type: U_WORD
+        read_lambda: |-
+          id(vragen)++;
+          ESP_LOGI("ontvanger", "Leesvraag %u van de zender beantwoord", (unsigned) id(vragen));
+          return (uint16_t) (id(vragen) & 0xFFFF);
+      # 40002: uptime van de ontvanger in seconden
+      - address: 0x0001
+        value_type: U_WORD
+        read_lambda: |-
+          return (uint16_t) ((millis() / 1000) & 0xFFFF);
+      # 40011: waarde die de zender hierheen schrijft
+      - address: 0x000A
+        value_type: U_WORD
+        read_lambda: |-
+          return id(ontvangen);
+        write_lambda: |-
+          id(ontvangen) = x;
+          ESP_LOGW("ontvanger", ">>> ONTVANGEN van de zender: %u", (unsigned) x);
+          id(laatst_ontvangen).publish_state(x);
+          return true;
+
+sensor:
+  - platform: template
+    id: laatst_ontvangen
+    name: "Laatst ontvangen van de zender"
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: "Beantwoorde leesvragen"
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: return id(vragen);
+  - platform: uptime
+    name: Uptime

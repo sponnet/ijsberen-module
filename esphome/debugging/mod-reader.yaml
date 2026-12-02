@@ -1,0 +1,175 @@
+# IJsberen-module – mod-reader: DEMO met gesimuleerde zwembadwaarden.
+#
+# Er hangt niets aan deze ESP32: de module doet alsof ze watertemperatuur, pH en vrij chloor
+# uitleest en stuurt die elke minuut naar Home Assistant. De waarden volgen een versnelde,
+# golvende beweging (sinus + een kleinere tweede golf + wat ruis), zodat je binnen een half uur
+# een volledige cyclus hoog → laag → hoog in de grafiek ziet. Elke sensor heeft een eigen
+# periode, dus de drie lijnen lopen niet gelijk.
+#
+#   sensor               bereik            periode
+#   Watertemperatuur     24,0 – 30,0 °C    20 min
+#   pH                   6,8 – 7,8         24 min
+#   Vrij chloor          0,3 – 2,0 mg/l    16 min
+#
+# Flashen (van in deze map; secrets.yaml is een link naar ../secrets.yaml):
+#   esphome run mod-reader.yaml --device /dev/cu.usbserial-XXXX
+# Home Assistant: Instellingen → Apparaten & diensten → "ESPHome: mod-reader ontdekt" →
+#   Configureren → sleutel = api_encryption_key uit secrets.yaml.
+# In de ESPHome Device Builder: dit bestand plakken bij een nieuw apparaat "mod-reader";
+#   de Secrets daar moeten dezelfde sleutels hebben.
+
+substitutions:
+  device_name: mod-reader
+  # Hoe vaak een nieuwe waarde (ook het tempo in de grafiek).
+  interval: 60s
+
+esphome:
+  name: ${device_name}
+  friendly_name: Zwembad demo
+  comment: Gesimuleerde temperatuur, pH en vrij chloor (geen echte metingen)
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+      priority: 2
+    - ssid: !secret wifi_ssid_2
+      password: !secret wifi_password_2
+      priority: 1
+  ap:
+    ssid: "${device_name} fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    encryption: {}   # zelfde sleutel als de API (ESPHome 2026.9 of nieuwer)
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+web_server:
+  port: 80
+  version: 3
+  ota: false
+  auth:
+    type: digest
+    username: admin
+    password: !secret web_password
+
+globals:
+  # Willekeurige startfase per sensor, zodat de module na een herstart niet altijd op
+  # dezelfde plek in de golf begint.
+  - id: fase_temp
+    type: float
+    initial_value: "random_float() * 6.2832f"
+  - id: fase_ph
+    type: float
+    initial_value: "random_float() * 6.2832f"
+  - id: fase_chloor
+    type: float
+    initial_value: "random_float() * 6.2832f"
+
+sensor:
+  - platform: template
+    id: temperatuur
+    name: Watertemperatuur
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: ${interval}
+    # Elke nieuwe waarde ook in het logvenster (ESPHome logt sensorwaarden niet meer zelf).
+    on_value:
+      - logger.log:
+          level: INFO
+          tag: demo
+          format: "Watertemperatuur: %.1f °C"
+          args: [x]
+    lambda: |-
+      // 24–30 °C, periode 20 min
+      const float min = 24.0f, max = 30.0f, periode_s = 20 * 60;
+      const float t = millis() / 1000.0f;
+      const float w = 6.2832f * t / periode_s + id(fase_temp);
+      float golf = 0.85f * sinf(w) + 0.15f * sinf(3.0f * w + 1.3f);  // -1 … 1
+      golf += (random_float() - 0.5f) * 0.10f;                         // ruis ±5 %
+      const float v = (min + max) / 2 + golf * (max - min) / 2;
+      return clamp(v, min, max);
+
+  - platform: template
+    id: ph
+    name: pH
+    device_class: ph   # pH heeft geen eenheid; Home Assistant toont het als pH
+    state_class: measurement
+    icon: mdi:ph
+    accuracy_decimals: 2
+    update_interval: ${interval}
+    # Elke nieuwe waarde ook in het logvenster (ESPHome logt sensorwaarden niet meer zelf).
+    on_value:
+      - logger.log:
+          level: INFO
+          tag: demo
+          format: "pH: %.2f"
+          args: [x]
+    lambda: |-
+      // 6,8–7,8, periode 24 min
+      const float min = 6.8f, max = 7.8f, periode_s = 24 * 60;
+      const float t = millis() / 1000.0f;
+      const float w = 6.2832f * t / periode_s + id(fase_ph);
+      float golf = 0.85f * sinf(w) + 0.15f * sinf(2.0f * w + 0.7f);
+      golf += (random_float() - 0.5f) * 0.12f;
+      const float v = (min + max) / 2 + golf * (max - min) / 2;
+      return clamp(v, min, max);
+
+  - platform: template
+    id: vrij_chloor
+    name: Vrij chloor
+    unit_of_measurement: "mg/L"   # = ppm
+    state_class: measurement
+    icon: mdi:flask-outline
+    accuracy_decimals: 2
+    update_interval: ${interval}
+    # Elke nieuwe waarde ook in het logvenster (ESPHome logt sensorwaarden niet meer zelf).
+    on_value:
+      - logger.log:
+          level: INFO
+          tag: demo
+          format: "Vrij chloor: %.2f mg/L"
+          args: [x]
+    lambda: |-
+      // 0,3–2,0 mg/l, periode 16 min
+      const float min = 0.3f, max = 2.0f, periode_s = 16 * 60;
+      const float t = millis() / 1000.0f;
+      const float w = 6.2832f * t / periode_s + id(fase_chloor);
+      float golf = 0.85f * sinf(w) + 0.15f * sinf(3.0f * w + 2.1f);
+      golf += (random_float() - 0.5f) * 0.12f;
+      const float v = (min + max) / 2 + golf * (max - min) / 2;
+      return clamp(v, min, max);
+
+  - platform: uptime
+    name: Uptime
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    name: Bron van de waarden
+    icon: mdi:information-outline
+    entity_category: diagnostic
+    lambda: return {"Simulatie (demo), geen echte meting"};
+    update_interval: never
+
+button:
+  - platform: restart
+    name: Herstarten
+    entity_category: config

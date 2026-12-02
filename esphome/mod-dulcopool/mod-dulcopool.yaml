@@ -1,38 +1,53 @@
 # IJsberen-module – watertemperatuur uit de ProMinent DULCOPOOL Pro (Modbus RTU)
 # en elke 15 minuten naar ThingSpeak, Adafruit IO en Ubidots.
 #
-# Kopieer naar dulcopool-temperatuur.yaml en vul adafruit_username in.
-# Geheimen (Wi-Fi, API-sleutels, wachtwoorden) staan in secrets.yaml.
-# Maak die aan vanuit secrets.example.yaml; zie README §9.
+# Dit is de enige versie: dezelfde file werkt vanop de Mac en in de ESPHome Device Builder.
+# Geheimen staan in secrets.yaml (in deze map een link naar ../secrets.yaml): wifi_ssid,
+# wifi_password, wifi_ssid_2, wifi_password_2, fallback_ap_password, web_password,
+# api_encryption_key, adafruit_username, thingspeak_write_key, adafruit_aio_key, ubidots_token.
+#
+# Vanop de Mac (in deze map):
+#   esphome run mod-dulcopool.yaml --device /dev/cu.usbserial-XXXX   # via USB
+#   esphome run mod-dulcopool.yaml --device mod-dulcopool.local      # via Wi-Fi
+#
+# In de ESPHome Device Builder (Home Assistant):
+#  1. Rechtsboven "Secrets": dezelfde sleutels als esphome/secrets.yaml van de Mac.
+#  2. "+ New device" → naam mod-dulcopool → ESP32 → "Skip" (niet installeren).
+#  3. Kaart mod-dulcopool → "Edit" → vervang alles door dit bestand → "Save" → "Install".
+#  4. Home Assistant → Instellingen → Apparaten & diensten: "ESPHome – DULCOPOOL modbus lezer
+#     ontdekt" → Configureren → sleutel = api_encryption_key uit de secrets.
+#
+# Draadloos flashen is versleuteld met de api_encryption_key (geen ota_password meer). Draait
+# er nog firmware van vóór ESPHome 2026.9 op de module, flash dan één keer via USB.
 
 substitutions:
-  device_name: dulcopool-temperatuur
+  device_name: mod-dulcopool
 
   # Welke Modbus-waarde is de watertemperatuur? Kies na de test ter plaatse (README §8.3):
   #   temp_ai3 = register 42009 (sensor op AI3, klemmen 9/10)
   #   temp_ai4 = register 42011 (sensor op AI4, klemmen 11/12)
   #   temp_e1  = register 41203 (meetwaarde van regelkanaal E1)
-  temp_bron: temp_ai3
+  temp_bron: temp_ai4   # bevestigd door de technieker: temperatuursensor op AI4 (klemmen 11/12)
 
   # Waterkwaliteit: alleen lokaal (webpagina en log), gaat NIET naar de cloud.
   # Kies na de test ter plaatse welke ingang wat meet (README §8.4):
   #   sensor_pi1 / sensor_pi2 = registers 42001 / 42003 (potentiometrisch: pH of redox)
   #   sensor_ai1 / sensor_ai2 = registers 42005 / 42007 (meestal chloor)
-  ph_bron: sensor_pi1
-  redox_bron: sensor_pi2
-  chloor_bron: sensor_ai1
+  ph_bron: sensor_pi1        # bevestigd door de technieker
+  redox_bron: sensor_pi2     # bevestigd door de technieker
+  chloor_bron: sensor_ai1    # bevestigd door de technieker
 
   publish_interval: 15min
 
   # Niet-geheime cloudgegevens
-  adafruit_username: "JOUW_ADAFRUIT_GEBRUIKERSNAAM"
+  adafruit_username: !secret adafruit_username
   adafruit_feed: zwembad-temperatuur
   ubidots_host: industrial.api.ubidots.com
   ubidots_device: dulcopool-pro
 
 esphome:
   name: ${device_name}
-  friendly_name: DULCOPOOL temperatuur
+  friendly_name: DULCOPOOL modbus lezer
   on_boot:
     priority: -100
     then:
@@ -49,8 +64,15 @@ logger:
   level: DEBUG
 
 wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+  # Twee netwerken: de module scant en verbindt met het sterkste dat hij ziet. Valt het
+  # verbonden netwerk weg, dan probeert hij het andere. Hogere priority wint bij gelijk bereik.
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+      priority: 2
+    - ssid: !secret wifi_ssid_2
+      password: !secret wifi_password_2
+      priority: 1
   # Lukt Wi-Fi niet, dan start een eigen hotspot om het netwerk in te stellen
   ap:
     ssid: "${device_name} fallback"
@@ -60,12 +82,25 @@ captive_portal:
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    # Versleuteld met dezelfde sleutel als de API (api_encryption_key); ESPHome 2026.9 of nieuwer.
+    encryption: {}
 
-# Lokale webpagina met live waarden, logs en knoppen: http://dulcopool-temperatuur.local
+# Native API voor Home Assistant (versleuteld). HA vindt de module vanzelf via mDNS;
+# bij het toevoegen vraagt HA de sleutel uit secrets.yaml (api_encryption_key).
+api:
+  encryption:
+    key: !secret api_encryption_key
+  # Niet herstarten als er geen Home Assistant verbonden is (standaard na 15 min),
+  # zodat de module ook zonder HA blijft meten en naar de cloud sturen.
+  reboot_timeout: 0s
+
+# Lokale webpagina met live waarden, logs en knoppen: http://mod-dulcopool.local
 web_server:
   port: 80
+  # Geen firmware-upload via de webpagina (/update): die is niet versleuteld.
+  ota: false
   auth:
+    type: digest   # wachtwoord gaat niet leesbaar over het netwerk
     username: admin
     password: !secret web_password
 
@@ -77,8 +112,8 @@ http_request:
 # RS-485 via de H28-module (automatische richting, geen DE/RE-pin)
 uart:
   id: rs485_uart
-  tx_pin: GPIO17
-  rx_pin: GPIO16
+  tx_pin: GPIO16
+  rx_pin: GPIO17
   baud_rate: 19200
   data_bits: 8
   parity: NONE   # handleiding p. 70–71: pariteit "geen"
@@ -303,6 +338,18 @@ binary_sensor:
     lambda: |-
       return id(laatste_meting_ms) != 0 && (millis() - id(laatste_meting_ms)) < 120000;
 
+switch:
+  # Verbindingstest: zolang de regelaar geen temperatuur geeft, stuurt de module elke
+  # publicatie toch het Wi-Fi-signaal naar ThingSpeak (alleen field2).
+  # Zet uit zodra de regelaar antwoordt.
+  - platform: template
+    id: test_zonder_meting
+    name: "Test: Wi-Fi-signaal versturen zonder meting"
+    icon: mdi:wifi-check
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    entity_category: config
+
 button:
   - platform: template
     name: "Nu naar de cloud sturen"
@@ -384,4 +431,29 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "Geen actuele temperatuurmeting: niets verstuurd"
+                format: "Geen actuele temperatuurmeting: geen temperatuur verstuurd"
+            # Verbindingstest: alleen het Wi-Fi-signaal naar ThingSpeak (field2).
+            - if:
+                condition:
+                  and:
+                    - switch.is_on: test_zonder_meting
+                    - lambda: 'return !std::isnan(id(wifi_rssi).state);'
+                then:
+                  - logger.log:
+                      format: "Test: Wi-Fi-signaal %d dBm naar ThingSpeak"
+                      args: ['(int) id(wifi_rssi).state']
+                  - http_request.post:
+                      url: https://api.thingspeak.com/update.json
+                      request_headers:
+                        Content-Type: application/json
+                        THINGSPEAKAPIKEY: !secret thingspeak_write_key
+                      json: |-
+                        root["field2"] = (int) id(wifi_rssi).state;
+                      on_response:
+                        - logger.log:
+                            format: "ThingSpeak (test): HTTP %d"
+                            args: [response->status_code]
+                      on_error:
+                        - logger.log:
+                            level: WARN
+                            format: "ThingSpeak (test): verzenden mislukt"
