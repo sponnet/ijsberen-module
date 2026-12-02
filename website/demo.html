@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo iframe</title>
+<!--
+  Demo: de foto van het zwembad schermvullend, met rechtsboven een vierkant plekje waarin
+  iframe.html staat.
+  Het vierkant groeit en krimpt met de breedte van het venster (12vw, tussen 58 en 192 px).
+  Sleep aan de hoek linksonder van het vak om het zelf groter of kleiner te maken.
+-->
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    /* Foto van het zwembad (kopie van de banier van ijsberen-boom.be) schermvullend */
+    background: #26517d url("zwembad.jpg") center / cover no-repeat;
+  }
+  .plek {
+    position: absolute; top: 16px; right: 16px;
+    width: clamp(58px, 12vw, 192px); aspect-ratio: 1;
+    resize: both; overflow: hidden; direction: rtl;      /* sleephoek links onderaan */
+    min-width: 32px; min-height: 32px; max-width: calc(100vw - 32px);
+  }
+  .plek iframe { display: block; width: 100%; height: 100%; border: 0; direction: ltr; }
+</style>
+</head>
+<body>
+  <div class="plek">
+    <iframe src="iframe.html" title="Watertemperatuur in het zwembad van de IJsberen in Boom" loading="lazy"></iframe>
+  </div>
+</body>
+</html>

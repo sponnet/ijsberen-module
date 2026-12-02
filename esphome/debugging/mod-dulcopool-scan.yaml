@@ -1,0 +1,205 @@
+# IJsberen-module – TIJDELIJKE scanfirmware voor de Modbus-verbinding met de DULCOPOOL Pro.
+#
+# Gebruik dit als de module geen antwoord krijgt van de regelaar ("Stop waiting for response").
+# De firmware probeert om beurten alle gangbare snelheden, pariteiten en adressen 1–10 en stuurt
+# telkens een Modbus-leesvraag (FC03, register 41001). Elk antwoord, ook onleesbare bytes, komt in
+# de logs. Zo zie je welke instelling de regelaar gebruikt, zonder in het menu te zoeken.
+#
+# Flashen (zelfde naam, wachtwoorden en secrets als mod-dulcopool, dus gewoon draadloos):
+#   esphome run mod-dulcopool-scan.yaml --device mod-dulcopool.local
+# Resultaat bekijken: http://mod-dulcopool.local (logvenster onderaan) of
+#   esphome logs mod-dulcopool-scan.yaml --device mod-dulcopool.local
+# Een volledige ronde duurt ongeveer 1,5 minuut en begint daarna opnieuw.
+#
+# Daarna de juiste waarden in ../mod-dulcopool/mod-dulcopool.yaml zetten (uart: baud_rate/parity/stop_bits,
+# modbus_controller: address) en de gewone firmware terugzetten:
+#   esphome run ../mod-dulcopool/mod-dulcopool.yaml --device mod-dulcopool.local
+# Tijdens de scan stuurt de module niets naar de cloud.
+
+substitutions:
+  device_name: mod-dulcopool
+
+esphome:
+  name: ${device_name}
+  friendly_name: DULCOPOOL Modbus-scan
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+      priority: 2
+    - ssid: !secret wifi_ssid_2
+      password: !secret wifi_password_2
+      priority: 1
+  ap:
+    ssid: "${device_name} fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    encryption: {}   # zelfde sleutel als de API (api_encryption_key), zoals mod-dulcopool
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+web_server:
+  port: 80
+  auth:
+    username: admin
+    password: !secret web_password
+
+# Zelfde bedrading als de gewone firmware (H28, automatische richting).
+# Snelheid en pariteit worden tijdens de scan telkens omgezet.
+uart:
+  id: rs485_uart
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: 19200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 2
+
+text_sensor:
+  - platform: template
+    id: scan_bezig
+    name: "Scan: nu bezig met"
+    icon: mdi:magnify
+    update_interval: never
+  - platform: template
+    id: scan_resultaat
+    name: "Scan: gevonden"
+    icon: mdi:check-network
+    update_interval: never
+
+sensor:
+  - platform: uptime
+    name: Uptime
+
+button:
+  - platform: restart
+    name: Herstarten
+
+interval:
+  # Elke 400 ms: antwoord op de vorige vraag uitlezen, dan de volgende combinatie proberen.
+  - interval: 400ms
+    then:
+      - lambda: |-
+          static const uint32_t SNELHEDEN[] = {19200, 9600, 38400, 57600, 115200, 4800};
+          struct Formaat { esphome::uart::UARTParityOptions pariteit; uint8_t stop; const char *naam; };
+          static const Formaat FORMATEN[] = {
+            {esphome::uart::UART_CONFIG_PARITY_NONE, 2, "8N2"},
+            {esphome::uart::UART_CONFIG_PARITY_EVEN, 1, "8E1"},
+            {esphome::uart::UART_CONFIG_PARITY_ODD,  1, "8O1"},
+            {esphome::uart::UART_CONFIG_PARITY_NONE, 1, "8N1"},
+          };
+          static const int N_SNEL = sizeof(SNELHEDEN) / sizeof(SNELHEDEN[0]);
+          static const int N_FORM = sizeof(FORMATEN) / sizeof(FORMATEN[0]);
+          static const int N_ADRES = 10;  // adressen 1..10
+          static const int N_TOTAAL = N_SNEL * N_FORM * N_ADRES;
+
+          static int stap = -1;          // huidige combinatie (-1 = nog niets verstuurd)
+          static int ronde = 1;
+          static int met_antwoord = 0;   // combinaties met een antwoord in deze ronde
+          static uint8_t vraag[8];
+          static std::string gevonden;
+
+          auto crc16 = [](const uint8_t *d, size_t n) -> uint16_t {
+            uint16_t crc = 0xFFFF;
+            for (size_t i = 0; i < n; i++) {
+              crc ^= d[i];
+              for (int b = 0; b < 8; b++) crc = (crc & 1) ? (crc >> 1) ^ 0xA001 : crc >> 1;
+            }
+            return crc;
+          };
+          auto beschrijf = [&](int s) -> std::string {
+            int adres = s % N_ADRES + 1;
+            int f = (s / N_ADRES) % N_FORM;
+            int b = s / (N_ADRES * N_FORM);
+            char t[48];
+            snprintf(t, sizeof(t), "%u baud %s, adres %d", (unsigned) SNELHEDEN[b], FORMATEN[f].naam, adres);
+            return t;
+          };
+
+          auto &u = *id(rs485_uart);
+
+          // 1. Antwoord op de vorige vraag uitlezen.
+          if (stap >= 0) {
+            std::vector<uint8_t> rx;
+            uint8_t c;
+            while (u.available() && rx.size() < 64 && u.read_byte(&c)) rx.push_back(c);
+            if (!rx.empty()) {
+              std::string hex;
+              char h[4];
+              for (uint8_t x : rx) { snprintf(h, sizeof(h), "%02X ", x); hex += h; }
+              std::string combi = beschrijf(stap);
+              bool echo = rx.size() >= sizeof(vraag) && memcmp(rx.data(), vraag, sizeof(vraag)) == 0;
+              bool crc_ok = rx.size() >= 5 && crc16(rx.data(), rx.size() - 2) ==
+                            (uint16_t) (rx[rx.size() - 2] | (rx[rx.size() - 1] << 8));
+              if (echo) {
+                ESP_LOGW("scan", "%s: alleen de eigen vraag teruggekregen (echo), geen antwoord: %s",
+                         combi.c_str(), hex.c_str());
+              } else if (crc_ok && rx[0] == vraag[0]) {
+                met_antwoord++;
+                const char *soort = (rx[1] & 0x80) ? "foutmelding van de regelaar (maar hij antwoordt!)"
+                                                   : "geldig antwoord";
+                ESP_LOGW("scan", ">>> GEVONDEN: %s – %s: %s", combi.c_str(), soort, hex.c_str());
+                if (gevonden.find(combi) == std::string::npos) {
+                  if (!gevonden.empty()) gevonden += " | ";
+                  gevonden += combi;
+                  id(scan_resultaat).publish_state(gevonden);
+                }
+              } else {
+                met_antwoord++;
+                ESP_LOGW("scan", "%s: %d onleesbare bytes ontvangen – de bus leeft, maar snelheid/pariteit "
+                         "klopt waarschijnlijk niet: %s", combi.c_str(), (int) rx.size(), hex.c_str());
+              }
+            }
+          }
+
+          // 2. Volgende combinatie.
+          int vorige = stap;
+          stap = (stap + 1) % N_TOTAAL;
+          if (vorige == N_TOTAAL - 1) {
+            ESP_LOGI("scan", "=== Ronde %d klaar: %d combinaties met antwoord. Gevonden: %s ===", ronde,
+                     met_antwoord, gevonden.empty() ? "niets" : gevonden.c_str());
+            ronde++;
+            met_antwoord = 0;
+          }
+          int adres = stap % N_ADRES + 1;
+          int f = (stap / N_ADRES) % N_FORM;
+          int b = stap / (N_ADRES * N_FORM);
+
+          // Snelheid/pariteit alleen omzetten bij een nieuwe groep (adres 1).
+          if (adres == 1) {
+            u.set_baud_rate(SNELHEDEN[b]);
+            u.set_parity(FORMATEN[f].pariteit);
+            u.set_stop_bits(FORMATEN[f].stop);
+            u.set_data_bits(8);
+            u.load_settings(false);
+            char t[64];
+            snprintf(t, sizeof(t), "ronde %d: %u baud %s", ronde, (unsigned) SNELHEDEN[b], FORMATEN[f].naam);
+            ESP_LOGI("scan", "Test %s, adressen 1–%d…", t, N_ADRES);
+            id(scan_bezig).publish_state(t);
+          }
+
+          // Oude bytes weggooien, dan de vraag sturen: FC03, register 41001 (adres 1000 = 0x03E8), 2 registers.
+          uint8_t weg;
+          while (u.available() && u.read_byte(&weg)) {}
+          vraag[0] = adres; vraag[1] = 0x03; vraag[2] = 0x03; vraag[3] = 0xE8; vraag[4] = 0x00; vraag[5] = 0x02;
+          uint16_t crc = crc16(vraag, 6);
+          vraag[6] = crc & 0xFF;
+          vraag[7] = crc >> 8;
+          u.write_array(vraag, sizeof(vraag));
+          ESP_LOGD("scan", "Vraag aan adres %d verstuurd", adres);

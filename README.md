@@ -1,8 +1,9 @@
 # IJsberen-module
 
-Toont de **watertemperatuur van het zwembad live op de website van KZC IJsberen Boom**.
-Een klein ESP32-bordje naast de zwembadregelaar (ProMinent DULCOPOOL Pro) leest de temperatuur
-uit en stuurt ze elke 15 minuten naar de cloud. De website toont de laatste meting.
+Toont de **watertemperatuur van het zwembad live op <https://ijsberen-boom.netlify.app>** en in een
+widget voor de site van KZC IJsberen Boom. Een klein ESP32-bordje naast de zwembadregelaar
+(ProMinent DULCOPOOL Pro) leest de temperatuur uit en stuurt ze elke 15 minuten naar de cloud.
+De website toont de laatste meting.
 
 ---
 
@@ -16,7 +17,11 @@ flowchart LR
     M -- "Wi-Fi / HTTPS<br/>elke 15 min" --> T["ThingSpeak<br/>(hoofdbron, historiek)"]
     M -.-> A["Adafruit IO<br/>(dashboard)"]
     M -.-> U["Ubidots<br/>(dashboard, alarmen)"]
-    T --> W["Website<br/>IJsberen Boom"]
+    T --> F["Netlify-functie<br/>/api/temperatuur"]
+    A -.-> F
+    U -.-> F
+    F --> W["ijsberen-boom.netlify.app"]
+    T --> G["Widget clubsite<br/>(GitHub Pages)"]
 ```
 
 | | |
@@ -27,7 +32,8 @@ flowchart LR
 | **Firmware** | [ESPHome](https://esphome.io), één configuratiebestand |
 | **Verbinding** | Modbus RTU naar de regelaar (één Cat 6-kabel, ook voor de voeding), Wi-Fi naar internet |
 | **Cloud** | ThingSpeak (hoofdbron + website), Adafruit IO en Ubidots (extra dashboards); alle drie gratis |
-| **Ritme** | Uitlezen elke 30 s, versturen elke 15 min, website ververst elke 90 s |
+| **Website** | Netlify: één schermvullende pagina + een functie die de laatste meting 15 min cachet (§10.4) |
+| **Ritme** | Uitlezen elke 30 s, versturen elke 15 min, website ververst elke 5 min |
 
 ## 2. Hoe het werkt
 
@@ -43,9 +49,10 @@ flowchart LR
    ThingSpeak, Adafruit IO en Ubidots.
 5. **Bewaren.** De cloudplatformen bewaren de historiek en tonen grafieken. ThingSpeak bewaart
    onbeperkt; de andere twee ongeveer 30 dagen.
-6. **Tonen.** De website haalt elke 90 seconden de laatste meting op uit ThingSpeak. Is die ouder
-   dan 45 minuten (3 gemiste updates), dan toont de site "Offline" met het tijdstip van de laatste
-   meting.
+6. **Tonen.** Een Netlify-functie haalt de meest recente meting op uit de cloud en bewaart het
+   antwoord 15 minuten. De pagina op ijsberen-boom.netlify.app vraagt die elke 5 minuten op en toont
+   de temperatuur schermvullend, met het tijdstip van de meting. Is die ouder dan 45 minuten
+   (3 gemiste updates), dan wordt het getal grijs; na 2 uur toont ze "Geen recente meting".
 
 **Wat de module bewust niet doet:**
 
@@ -65,28 +72,30 @@ flowchart LR
 
 ## 3. Status
 
-| Onderdeel | Stand (19 november 2026) |
+| Onderdeel | Stand (2 december 2026) |
 |---|---|
-| Firmware | Geflasht op de ESP32; werkbanktest geslaagd (Wi-Fi, webpagina, Modbus wacht op de regelaar) |
+| Installatie ter plaatse | **Werkt.** De module hangt naast de regelaar, leest via Modbus (19200 8N2, adres 1) de temperatuur van **AI4** en stuurt elke 15 minuten naar de cloud. Wi-Fi-signaal ± −56 dBm |
+| Firmware | `mod-dulcopool.yaml` draait op de module (§9.4) |
 | ThingSpeak | Kanaal **3588555** "ijsberen - dulcopool", publiek, velden *watertemperatuur* en *Wi-Fi signaal* |
-| Website | Gekoppeld aan ThingSpeak-kanaal 3588555; toont "Nog geen metingen ontvangen" tot de eerste meting |
-| Adafruit IO, Ubidots | Sleutels ingevuld; dashboards nog op te zetten |
-| Installatie ter plaatse | **Nog te doen**: aansluiten, juiste temperatuuringang kiezen, eerste verzending testen (§9.6) |
+| Website | Online op <https://ijsberen-boom.netlify.app> (2 december 2026), leest via de Netlify-functie |
+| Adafruit IO, Ubidots | Ontvangen elke 15 minuten de temperatuur; dashboards nog op te zetten |
 
 ## 4. Projectbestanden
 
 | Bestand | Wat | In git |
 |---|---|---|
-| [esphome/dulcopool-temperatuur.example.yaml](esphome/dulcopool-temperatuur.example.yaml) | ESPHome-configuratie (sjabloon) → kopieer naar `dulcopool-temperatuur.yaml` | ✓ |
-| [esphome/secrets.example.yaml](esphome/secrets.example.yaml) | Sjabloon voor Wi-Fi, wachtwoorden en API-sleutels → kopieer naar `secrets.yaml` | ✓ |
-| `esphome/dulcopool-temperatuur.yaml`, `esphome/secrets.yaml` | Jouw ingevulde versies | ✗ (`.gitignore`) |
-| [ES3C50P/](ES3C50P/README.md) | Variant met 5"-touchscreen (ESP32-S3, ES3C50P): grafiek en infoscherm met LVGL | ✓ (behalve eigen YAML en secrets) |
-| [esp32-rs485-montageplaat.stl](esp32-rs485-montageplaat.stl) | Montageplaat om te 3D-printen (§6) | ✓ |
-| [esp32-rs485-montageplaat.sc](esp32-rs485-montageplaat.sc) | Parametrisch ontwerp van de montageplaat (SolidCraft) | ✓ |
+| [esphome/mod-dulcopool/](esphome/mod-dulcopool/mod-dulcopool.yaml) | Module 1, DULCOPOOL modbus lezer: `mod-dulcopool.yaml`, werkt vanop de Mac én in de ESPHome Device Builder (§9.4) | ✓ |
+| [esphome/secrets.example.yaml](esphome/secrets.example.yaml) | Sjabloon voor Wi-Fi, wachtwoorden en API-sleutels → kopieer naar `secrets.yaml` (§9.2) | ✓ |
+| `esphome/secrets.yaml` | Jouw ingevulde geheimen; hoofdkopie in de wachtwoordkluis (§9.2) | ✗ (`.gitignore`) |
+| `esphome/*/secrets.yaml` | Link naar `esphome/secrets.yaml` in elke firmwaremap (§9.2) | ✗ (`.gitignore`) |
+| [esphome/mod-pompen/](esphome/mod-pompen/mod-pompen.yaml) (met `pompen-ui/`) | Module 2: relais "Pompen hoog debiet" met eigen webpagina "Debiet pompen" (Hoog/Laag, §9.5) | ✓ |
+| [esphome/debugging/](esphome/debugging/) | Tests: Modbus-scanfirmware, `modbus_scan.py` voor de Mac, RS-485-testset met twee ESP32's en de demo `mod-reader.yaml` (§9.6) | ✓ |
+| [montageplaat/esp32-rs485-montageplaat.stl](montageplaat/esp32-rs485-montageplaat.stl) | Montageplaat om te 3D-printen (§6) | ✓ |
+| [montageplaat/esp32-rs485-montageplaat.sc](montageplaat/esp32-rs485-montageplaat.sc) | Parametrisch ontwerp van de montageplaat (SolidCraft) | ✓ |
 | [docs/aansluitschema_dulcopool_esp32.svg](docs/aansluitschema_dulcopool_esp32.svg) | Aansluitschema (§7) | ✓ |
-| [website/](website/) | Clubwebsite met de temperatuurwidget (§10.4) | ✓ |
-| [docs/BRIEFING.md](docs/BRIEFING.md) | Oorspronkelijke briefing (correcties in bijlage A) | ✓ |
-| [docs/README-4G-arduino.md](docs/README-4G-arduino.md) | Eerdere versie van het plan (4G, Arduino, eigen backend) | ✓ |
+| [website/index.html](website/index.html) | De website: schermvullende watertemperatuur (§10.4) | ✓ |
+| [website/iframe.html](website/iframe.html), [demo.html](website/demo.html), [test.html](website/test.html) | Widget om in te sluiten, demo op de zwembadfoto, testpagina met de drie databronnen (§10.4) | ✓ |
+| [netlify/functions/](netlify/functions/), [netlify/lib/bronnen.mjs](netlify/lib/bronnen.mjs), [netlify.toml](netlify.toml) | Netlify-functies `/api/temperatuur` en `/api/bronnen`, de gedeelde code voor de drie clouddiensten, en de siteconfiguratie (§10.4) | ✓ |
 | `docs/klemmen/` | Klemmenpagina's uit de handleiding van ProMinent | ✗ (auteursrecht, alleen lokaal) |
 
 ---
@@ -110,15 +119,12 @@ Alle elektronica werkt op **3,3 V**, zodat de pinnen van de ESP32 veilig zijn.
 | USB-C-**data**kabel | Alleen om de eerste keer te flashen; daarna gaan updates via Wi-Fi | standaard |
 | Alternatieve voeding | 5 V USB-C-adapter (min. 1 A), als klem 17 van de regelaar al belast is (§7.3) | standaard |
 
-> **Met scherm:** in plaats van de NodeMCU kan ook een ES3C50P (ESP32-S3 met 5"-touchscreen) de H28 aansturen.
-> Pinnen, voeding en firmware staan in [ES3C50P/README.md](ES3C50P/README.md).
-
 > **Gebruik niet** de goedkope 5 V-only MAX485-module (art. `Y26`). Die zet 5 V op de RX-pin van
 > de ESP32 en kan het bord beschadigen.
 
 ## 6. Montageplaat (STL)
 
-![Montageplaat](esp32-rs485-montageplaat-preview.png)
+![Montageplaat](montageplaat/esp32-rs485-montageplaat-preview.png)
 
 Een 3D-geprinte plaat waarop de ESP32 en de RS-485-module vast zitten, zodat ze in het kastje
 niet los rondhangen.
@@ -134,7 +140,7 @@ niet los rondhangen.
 
 **Printen:** plat op het bed, met de afstandhouders naar boven. Kies **PETG of ASA** in plaats van
 PLA: PLA vervormt bij warmte en vocht. Het ontwerp is parametrisch
-([esp32-rs485-montageplaat.sc](esp32-rs485-montageplaat.sc)); maten zoals de afstand tussen de
+([esp32-rs485-montageplaat.sc](montageplaat/esp32-rs485-montageplaat.sc)); maten zoals de afstand tussen de
 gaten pas je daar aan en exporteer je opnieuw naar STL.
 
 ## 7. Aansluitschema en bedrading
@@ -209,7 +215,7 @@ De zekering en de stepdown zitten aan de kant van de module, in hetzelfde kastje
   regelaar en zijn sensoren gevoed. Een PTC herstelt vanzelf na afkoelen; een T250mA-zekering moet
   je na het doorslaan vervangen.
 - **USB en 12 V niet tegelijk aansluiten.** Flash de eerste keer op de werkbank via USB. Na de
-  installatie gaan updates via Wi-Fi (§9.5). Moet je toch via USB ter plaatse, haal dan eerst de
+  installatie gaan updates via Wi-Fi (§9.3). Moet je toch via USB ter plaatse, haal dan eerst de
   5 V-draad van de stepdown los.
 - Spanningsverlies op 10 m Cat 6 met twee aders per pool: ± 0,2 V.
 
@@ -256,6 +262,9 @@ Menu → *Settings → Communication → Communication settings → MODBUS* (han
 
 Sla op met het diskette-icoon. De instellingen moeten exact overeenkomen met de YAML. Staat de
 pariteit op *Even*, zet dan in de YAML `parity: EVEN` en `stop_bits: 1`.
+
+**Geen antwoord van de regelaar?** Gebruik de scanfirmware (§9.6.1): die probeert zelf alle
+snelheden, pariteiten en adressen en toont welke combinatie antwoordt.
 
 ### 8.2 Registers
 
@@ -322,13 +331,16 @@ bit 7 pauze door timer, **bit 8 sensor buiten bereik of niet aangesloten**, bit 
 1. Op de regelaar: *Menu → Inputs*. De ingang met "Temperature" en eenheid °C (p. 89–90).
 2. In de behuizing: zit de draad van de temperatuursensor op klem 9/10 (AI3) of 11/12 (AI4)?
 3. Of op de webpagina van de module: vergelijk AI3, AI4 en E1 met het scherm van de regelaar
-   (§9.6).
+   (§9.4.4).
 
 Zet de juiste bron in de YAML; alleen die gaat naar de cloud:
 
 ```yaml
-temp_bron: temp_ai3   # of temp_ai4, of temp_e1
+temp_bron: temp_ai4   # of temp_ai3, of temp_e1
 ```
+
+Bij de IJsberen zit de temperatuursensor op **AI4** (klemmen 11/12), bevestigd door de technieker.
+Alle configuraties staan daarom op `temp_ai4`.
 
 ### 8.4 pH, redox en chloor
 
@@ -344,6 +356,9 @@ redox_bron: sensor_pi2   # redox-elektrode (ORP) op PI2
 chloor_bron: sensor_ai1  # chloorsensor (4–20 mA) op AI1
 ```
 
+Bij de IJsberen klopt dit: pH op **PI1**, redox op **PI2** en chloor op **AI1**, bevestigd door de
+technieker.
+
 Controleer ter plaatse: vergelijk *PI1*, *PI2*, *AI1* en *AI2* op de webpagina met het scherm van de
 regelaar, en pas de bron aan als het anders is. Filters gooien onmogelijke waarden weg: pH buiten
 0–14, redox buiten ±2000 mV, chloor buiten 0–20 mg/l. Een niet-aangesloten ingang geeft dan
@@ -351,83 +366,204 @@ regelaar, en pas de bron aan als het anders is. Filters gooien onmogelijke waard
 
 ## 9. Firmware (ESPHome)
 
-### 9.1 Wat de configuratie doet
+### 9.1 Overzicht
 
-| Onderdeel | Instelling |
-|---|---|
-| Bord | `esp32dev`, framework ESP-IDF |
-| Modbus | UART op GPIO17 (TX) / GPIO16 (RX), 19200 8N2, slave-adres 1, elke 30 s |
-| Sensoren | AI3, AI4, E1 en de ruwe stromen van AI3/AI4; `Watertemperatuur` = kopie van `temp_bron`, gefilterd op −5 … 45 °C |
-| Waterkwaliteit | PI1, PI2, AI1, AI2 en hun ruwe signalen; `pH`, `Redox` en `Vrij chloor` = kopie van `ph_bron`, `redox_bron`, `chloor_bron` (§8.4). Alleen lokaal. |
-| Bewaking | "Meting actueel" staat aan zolang er de laatste 2 minuten een geldige temperatuur binnenkwam |
-| Versturen | Elke 15 min en 2 min na het opstarten; alleen als "Meting actueel" aan staat |
-| Cloud | **Alleen de watertemperatuur**: HTTPS-POST naar ThingSpeak (`field1` = temperatuur, `field2` = Wi-Fi-signaal), Adafruit IO en Ubidots; certificaten worden gecontroleerd |
-| Webpagina | `http://dulcopool-temperatuur.local` (gebruiker `admin`): live waarden, log, knoppen "Nu naar de cloud sturen" en "Herstarten" |
-| Wi-Fi | Bij geen verbinding na ± 1 min: hotspot `dulcopool-temperatuur fallback` om een nieuw netwerk in te stellen |
-| Updates | Via Wi-Fi (OTA), met wachtwoord |
+Alle firmware staat onder `esphome/`, één map per module. Elke map heeft een link `secrets.yaml`
+naar het ene gedeelde `esphome/secrets.yaml` (§9.2). De YAML-bestanden zelf bevatten geen
+geheimen en staan in git.
 
-### 9.2 Voorbereiden op de Mac
+| Map / bestand | Apparaat (`.local`-naam) | Wat | Uitleg |
+|---|---|---|---|
+| [mod-dulcopool/mod-dulcopool.yaml](esphome/mod-dulcopool/mod-dulcopool.yaml) | `mod-dulcopool` | **Module 1:** leest temperatuur, pH, redox en chloor uit de DULCOPOOL Pro en stuurt de temperatuur naar de cloud | §9.4 |
+| [mod-pompen/mod-pompen.yaml](esphome/mod-pompen/mod-pompen.yaml) + `pompen-ui/` | `mod-pompen` | **Module 2:** relais "Pompen hoog debiet" met een eigen webpagina (Hoog/Laag) | §9.5 |
+| [debugging/mod-dulcopool-scan.yaml](esphome/debugging/mod-dulcopool-scan.yaml) | `mod-dulcopool` | Test: zoekt de Modbus-instellingen van de regelaar (tijdelijk op module 1) | §9.6.1 |
+| [debugging/modbus_scan.py](esphome/debugging/modbus_scan.py) | – (Mac) | Test: dezelfde scan rechtstreeks vanaf de Mac, zonder ESP32 | §9.6.2 |
+| [debugging/rs485-test-zender.yaml](esphome/debugging/rs485-test-zender.yaml), [rs485-test-ontvanger.yaml](esphome/debugging/rs485-test-ontvanger.yaml) | `rs485-test-zender`, `rs485-test-ontvanger` | Test: twee ESP32's praten Modbus met elkaar, zonder regelaar | §9.6.3 |
+| [debugging/mod-reader.yaml](esphome/debugging/mod-reader.yaml) | `mod-reader` | Demo: gesimuleerde temperatuur, pH en chloor voor Home Assistant | §9.6.4 |
 
-1. ESPHome installeren:
+Gemeenschappelijk voor alle firmware: bord `esp32dev` met ESP-IDF, twee Wi-Fi-netwerken
+(hoofd + reserve), een fallback-hotspot `<naam> fallback`, een webpagina met login `admin` /
+`web_password`, de Home Assistant-API en draadloos flashen, beide versleuteld met de
+`api_encryption_key`.
+
+### 9.2 secrets.yaml: geheimen aanmaken en bewaren
+
+Alle wachtwoorden en sleutels staan in **één bestand**: `esphome/secrets.yaml`. Dat bestand zit
+**nooit in git** en wordt nergens gepubliceerd. Het sjabloon
+[esphome/secrets.example.yaml](esphome/secrets.example.yaml) staat wel in git, met nepwaarden.
+
+**Wat erin staat:**
+
+| Sleutel | Wat | Gebruikt door | Kwijt of veranderd? |
+|---|---|---|---|
+| `wifi_ssid`, `wifi_password` | Wi-Fi van het zwembad (alleen 2,4 GHz) | alle firmware | Fallback-hotspot (§9.4.5), daarna `secrets.yaml` aanpassen |
+| `wifi_ssid_2`, `wifi_password_2` | Reservenetwerk (bv. thuis of een gsm-hotspot); geen? herhaal het eerste | alle firmware | idem |
+| `fallback_ap_password` | Wachtwoord van de hotspot `<naam> fallback` | alle firmware | Nieuw kiezen en flashen; zonder dit wachtwoord blijft bij een nieuw Wi-Fi-wachtwoord alleen USB over |
+| `web_password` | Login `admin` op de webpagina van elke module | alle firmware | Nieuw kiezen en flashen (draadloos lukt) |
+| `api_encryption_key` | Sleutel voor Home Assistant **én** voor draadloos flashen. Maak er een met `openssl rand -base64 32` | alle firmware | **Zonder de oude sleutel lukt draadloos flashen niet meer**: flash elke module één keer via USB en voeg ze opnieuw toe in Home Assistant |
+| `thingspeak_write_key` | Write API Key van kanaal 3588555 | mod-dulcopool | Nieuwe sleutel aanmaken op ThingSpeak, invullen, flashen |
+| `adafruit_username`, `adafruit_aio_key` | Adafruit IO-account en Active Key | mod-dulcopool | Nieuwe key op io.adafruit.com |
+| `ubidots_token` | Ubidots Default Token | mod-dulcopool | Nieuw token in het Ubidots-profiel |
+
+De leessleutels van de **website** staan hier niet in: die zijn Netlify-omgevingsvariabelen (§10.4).
+
+**Aanmaken op een nieuwe computer:**
+
+```bash
+cd esphome
+cp secrets.example.yaml secrets.yaml      # of: plak de inhoud uit de wachtwoordkluis
+for d in mod-dulcopool mod-pompen debugging; do ln -sf ../secrets.yaml $d/secrets.yaml; done
+git check-ignore -v secrets.yaml mod-dulcopool/secrets.yaml   # moet beide bestanden tonen
+```
+
+`git check-ignore` bevestigt dat git het bestand en de links negeert (regels in
+[.gitignore](.gitignore) en [esphome/.gitignore](esphome/.gitignore)). Toont `git status` toch een
+`secrets.yaml`, commit dan niets en controleer eerst die `.gitignore`-bestanden.
+
+**Bewaren:**
+
+1. **Hoofdkopie in de wachtwoordkluis van de club** (bv. Bitwarden of 1Password): een *beveiligde
+   notitie* "IJsberen-module – secrets.yaml" met de **volledige inhoud** van het bestand. Zet er de
+   datum bij van de laatste wijziging.
+2. **Elke wijziging meteen in de kluis zetten.** Verander je iets in `secrets.yaml` (nieuw Wi-Fi,
+   nieuwe sleutel), werk dan dezelfde dag de notitie bij. De modules draaien met de waarden van de
+   laatste flash; een verouderde kopie betekent later flashen via USB.
+3. **Home Assistant (Device Builder)** heeft een eigen kopie: rechtsboven *Secrets*. Houd die gelijk
+   met de kluis, anders bouwt de Device Builder firmware met andere wachtwoorden.
+4. **Niet** via mail, WhatsApp of een gedeelde map doorsturen, niet in een screenshot, niet in een
+   issue of chat plakken en nooit in de website-map (`website/` gaat volledig online).
+5. Op de laptop staat het bestand alleen in `esphome/`. Een back-up van de laptop (Time Machine) is
+   prima, zolang die versleuteld is.
+
+**Een sleutel is uitgelekt?** Maak een nieuwe aan op het platform (ThingSpeak, Adafruit, Ubidots)
+of kies een nieuw wachtwoord, zet die in `secrets.yaml` en in de kluis, en flash de betrokken
+modules (§9.3). De oude sleutel werkt dan niet meer.
+
+### 9.3 Lokaal flashen vanaf de Mac
+
+Dit werkt voor elke firmware in de tabel van §9.1; vervang `MAP` en `BESTAND` door de juiste
+waarden (bv. `mod-pompen` en `mod-pompen.yaml`).
+
+**Eenmalig voorbereiden:**
+
+1. ESPHome installeren (2026.9 of nieuwer, nodig voor het versleuteld draadloos flashen):
 
    ```bash
    brew install esphome
+   esphome version
    ```
 
-2. Configuratie en geheimen aanmaken uit de sjablonen:
+2. `secrets.yaml` en de links aanmaken (§9.2).
+3. macOS: *Systeeminstellingen → Privacy en beveiliging → Lokaal netwerk*: zet **Terminal** (of de
+   app waarin je `esphome` start) aan. Anders faalt draadloos flashen met `No route to host`.
+4. Configuratie controleren, vanuit de map van de firmware:
 
    ```bash
-   cd esphome
-   cp dulcopool-temperatuur.example.yaml dulcopool-temperatuur.yaml
-   cp secrets.example.yaml secrets.yaml
-   ```
-
-3. Vul in:
-   - `secrets.yaml`: Wi-Fi (alleen 2,4 GHz), drie zelfgekozen wachtwoorden en de API-sleutels (§10).
-   - `dulcopool-temperatuur.yaml`: je Adafruit-gebruikersnaam bij `adafruit_username`.
-
-4. Controleren:
-
-   ```bash
-   esphome config dulcopool-temperatuur.yaml
+   cd esphome/MAP
+   esphome config BESTAND
    ```
 
    Je moet eindigen met `INFO Configuration is valid!`.
 
-### 9.3 Eerste keer flashen via USB
+**De eerste keer: via USB.** Een nieuw bordje heeft nog geen ESPHome, dus de eerste keer gaat altijd
+via de kabel.
 
-Sluit de NodeMCU aan met een USB-C-**data**kabel, zonder 12 V. Zoek de poort met `ls /dev/cu.*`
-(bv. `/dev/cu.usbserial-10`). Zie je niets, probeer een andere kabel of installeer de
-[CH34x-driver van WCH](https://www.wch-ic.com/downloads/CH34XSER_MAC_ZIP.html).
+1. Sluit de NodeMCU aan met een USB-C-**data**kabel, **zonder 12 V** op de module.
+2. Zoek de poort:
+
+   ```bash
+   ls /dev/cu.*
+   ```
+
+   Je zoekt iets als `/dev/cu.usbserial-10`. Zie je niets, probeer een andere kabel of installeer de
+   [CH34x-driver van WCH](https://www.wch-ic.com/downloads/CH34XSER_MAC_ZIP.html).
+3. Compileren en flashen:
+
+   ```bash
+   cd esphome/MAP
+   esphome run BESTAND --device /dev/cu.usbserial-10
+   ```
+
+   - De eerste compilatie duurt 5–15 minuten (de ESP32-toolchain wordt gedownload); later ± 1 minuut.
+   - Blijft het hangen op `Connecting....`, houd dan de **BOOT**-knop ingedrukt tot het uploaden begint.
+   - Na het flashen toont het venster de logs. Stoppen met `Ctrl+C`; de module blijft draaien.
+
+**Daarna: draadloos (OTA).** De Mac en de module moeten op hetzelfde netwerk zitten.
 
 ```bash
-esphome run dulcopool-temperatuur.yaml --device /dev/cu.usbserial-10
+cd esphome/MAP
+esphome run BESTAND --device NAAM.local     # bv. mod-pompen.local
 ```
 
-- De eerste compilatie duurt 5–15 minuten (de ESP32-toolchain wordt gedownload); later ± 1 minuut.
-- Blijft het hangen op `Connecting....`, houd dan de **BOOT**-knop ingedrukt tot het uploaden begint.
-- Logs via USB later opnieuw bekijken: `esphome logs dulcopool-temperatuur.yaml --device /dev/cu.usbserial-10`
+- Werkt `.local` niet, gebruik dan het IP-adres (staat in de router of in de USB-logs bij
+  `WiFi Connected!`).
+- Draadloos flashen is versleuteld met de `api_encryption_key`. Draait er op een module nog firmware
+  van vóór ESPHome 2026.9 (met een apart OTA-wachtwoord), of is de sleutel veranderd, dan weigert de
+  module de upload: flash dan **één keer via USB**.
+- De webpagina's laten geen firmware-upload toe; flashen gaat alleen via `esphome run`.
 
-### 9.4 Werkbanktest (zonder regelaar)
+**Logs bekijken zonder te flashen:**
+
+```bash
+esphome logs BESTAND --device /dev/cu.usbserial-10    # via USB
+esphome logs BESTAND --device NAAM.local              # via Wi-Fi
+```
+
+Of open `http://NAAM.local` in de browser (login `admin` / `web_password`).
+
+**Alternatief: ESPHome Device Builder in Home Assistant.** Zet dezelfde sleutels in *Secrets*
+(rechtsboven), maak een nieuw apparaat met dezelfde naam aan ("Skip" bij installeren), vervang de
+YAML door het bestand uit deze repo en kies *Install*. De bovenaan elk YAML-bestand beschreven
+stappen gelden daar ook.
+
+### 9.4 Module 1: DULCOPOOL modbus lezer (mod-dulcopool)
+
+De ESP32 in het kastje naast de regelaar: [esphome/mod-dulcopool/mod-dulcopool.yaml](esphome/mod-dulcopool/mod-dulcopool.yaml).
+In Home Assistant heet ze *DULCOPOOL modbus lezer*.
+
+#### 9.4.1 Wat de configuratie doet
+
+| Onderdeel | Instelling |
+|---|---|
+| Bord | `esp32dev`, framework ESP-IDF |
+| Modbus | UART met `tx_pin: GPIO16` / `rx_pin: GPIO17`, 19200 8N2, slave-adres 1, elke 30 s |
+| Sensoren | AI3, AI4, E1 en de ruwe stromen van AI3/AI4; `Watertemperatuur` = kopie van `temp_bron`, gefilterd op −5 … 45 °C |
+| Waterkwaliteit | PI1, PI2, AI1, AI2 en hun ruwe signalen; `pH`, `Redox` en `Vrij chloor` = kopie van `ph_bron`, `redox_bron`, `chloor_bron` (§8.4). Alleen lokaal. |
+| Bewaking | "Meting actueel" staat aan zolang er de laatste 2 minuten een geldige temperatuur binnenkwam |
+| Versturen | Elke 15 min en 2 min na het opstarten; alleen als "Meting actueel" aan staat |
+| Verbindingstest | Schakelaar "Test: Wi-Fi-signaal versturen zonder meting" (standaard **aan**): zonder actuele meting gaat alleen het Wi-Fi-signaal naar ThingSpeak (`field2`). Zet hem uit zodra de regelaar antwoordt (§9.4.4). |
+| Cloud | **Alleen de watertemperatuur**: HTTPS-POST naar ThingSpeak (`field1` = temperatuur, `field2` = Wi-Fi-signaal), Adafruit IO en Ubidots; certificaten worden gecontroleerd |
+| Webpagina | `http://mod-dulcopool.local` (gebruiker `admin`): live waarden, log, knoppen "Nu naar de cloud sturen" en "Herstarten" |
+| Wi-Fi | Bij geen verbinding na ± 1 min: hotspot `mod-dulcopool fallback` om een nieuw netwerk in te stellen |
+| Updates | Via Wi-Fi (OTA), versleuteld met de `api_encryption_key` |
+
+#### 9.4.2 Flashen
+
+Volg §9.3 met `MAP` = `mod-dulcopool`:
+
+```bash
+cd esphome/mod-dulcopool
+esphome run mod-dulcopool.yaml --device /dev/cu.usbserial-10      # eerste keer, op de werkbank
+esphome run mod-dulcopool.yaml --device mod-dulcopool.local       # daarna via Wi-Fi
+```
+
+**In het kastje: nooit USB en 12 V tegelijk** (§7.3). Draadloos flashen lukt alleen vanaf een toestel
+op het netwerk van het zwembad. Moet het toch via USB ter plaatse, haal dan eerst de 5 V-draad van
+de stepdown los.
+
+#### 9.4.3 Werkbanktest (zonder regelaar)
 
 | Wat je controleert | Verwacht resultaat |
 |---|---|
 | Wi-Fi | In de log `WiFi Connected!` met een IP-adres |
-| Webpagina | `http://dulcopool-temperatuur.local`, inloggen met `admin` en je `web_password` |
+| Webpagina | `http://mod-dulcopool.local`, inloggen met `admin` en je `web_password` |
 | Modbus | Waarschuwingen `no response received`: normaal zonder regelaar |
 | "Meting actueel" | **uit** |
-| Knop "Nu naar de cloud sturen" | Log: `Geen actuele temperatuurmeting: niets verstuurd` |
+| Knop "Nu naar de cloud sturen" | Log: `Geen actuele temperatuurmeting: geen temperatuur verstuurd`, daarna `ThingSpeak (test): HTTP 200` |
+| ThingSpeak | Op het kanaal verschijnt een punt in de grafiek *Wi-Fi signaal*; *watertemperatuur* blijft leeg. De website blijft de laatste echte temperatuur tonen (grijs zodra die ouder is dan 45 min). |
 
-### 9.5 Updates via Wi-Fi (OTA)
+#### 9.4.4 Test ter plaatse
 
-```bash
-esphome run dulcopool-temperatuur.yaml --device dulcopool-temperatuur.local
-```
-
-Werkt `.local` niet, gebruik dan het IP-adres. Logs volg je via de webpagina. Let op: staat de
-module op het zwembad, dan kan dat alleen vanaf een toestel op het netwerk van het zwembad.
-
-### 9.6 Test ter plaatse
 
 1. Regelaar: Modbus-instellingen controleren (§8.1), kijken wat er aan klem 17 hangt (§7.3).
 2. Staat het Wi-Fi van het zwembad nog niet in `secrets.yaml`, vul het in en flash nog thuis via
@@ -449,12 +585,16 @@ module op het zwembad, dan kan dat alleen vanaf een toestel op het netwerk van h
 
    Controleer ThingSpeak-kanaal 3588555 en de website. ThingSpeak aanvaardt maar één update per
    15 s; twee keer snel na elkaar geeft `0`.
-7. Laat het een uur draaien: er moeten 4–5 punten bijgekomen zijn.
-8. Monteer alles in het kastje en plak een etiket met de naam van de fallback-hotspot (§9.7).
+7. Zet op de webpagina de schakelaar **Test: Wi-Fi-signaal versturen zonder meting** uit. Anders
+   komt er bij een korte Modbus-storing een testpunt zonder temperatuur op ThingSpeak. (De website
+   slaat zulke punten over en toont de laatste echte temperatuur.)
+8. Laat het een uur draaien: er moeten 4–5 punten bijgekomen zijn.
+9. Monteer alles in het kastje en plak een etiket met de naam van de fallback-hotspot (§9.4.5).
 
-### 9.7 Als het Wi-Fi-wachtwoord verandert
+#### 9.4.5 Als het Wi-Fi-wachtwoord verandert
 
-1. Na ± 1 minuut zonder verbinding start de module de hotspot **`dulcopool-temperatuur fallback`**.
+
+1. Na ± 1 minuut zonder verbinding start de module de hotspot **`mod-dulcopool fallback`**.
 2. Verbind met je gsm (wachtwoord: `fallback_ap_password`). Er opent een venster; anders surf je
    naar `http://192.168.4.1`.
 3. Kies het netwerk en geef het nieuwe wachtwoord in. De module verbindt opnieuw.
@@ -463,13 +603,13 @@ module op het zwembad, dan kan dat alleen vanaf een toestel op het netwerk van h
 Bewaar het hotspotwachtwoord in de wachtwoordkluis van de club: zonder blijft alleen flashen via USB
 over.
 
-### 9.8 Probleemoplossing
+#### 9.4.6 Probleemoplossing
 
 | Symptoom | Oorzaak / oplossing |
 |---|---|
 | Geen `/dev/cu.usbserial…` | Laadkabel i.p.v. datakabel, of CH34x-driver ontbreekt |
 | `Failed to connect to ESP32` | BOOT-knop ingedrukt houden tijdens `Connecting...` |
-| Geen Wi-Fi | Alleen 2,4 GHz werkt; gebruik de fallback-hotspot (§9.7) |
+| Geen Wi-Fi | Alleen 2,4 GHz werkt; gebruik de fallback-hotspot (§9.4.5) |
 | Modbus: geen antwoord | 1) A en B wisselen. 2) Groene massa-ader naar klem 18. 3) Instellingen 19200, pariteit, adres 1. 4) TXD/RXD (D16/D17) wisselen. 5) Bias-schakelaars RS+/RS− aanzetten. |
 | Onzinwaarde (bv. `1.2e-41`) | Verkeerde woordvolgorde: probeer `FP32` i.p.v. `FP32_R` |
 | Plausibele waarde, maar niet de temperatuur | Verkeerde `temp_bron` (§8.3) |
@@ -480,6 +620,196 @@ over.
 | ThingSpeak antwoordt `0` | Verkeerde Write API Key of minder dan 15 s sinds de vorige update |
 | Adafruit `401` / `404` | Verkeerde sleutel, gebruikersnaam of feed-key; `429` = te veel aanvragen |
 | Ubidots `401` / `404` | Verkeerde token; probeer `ubidots_host: things.ubidots.com` |
+
+### 9.5 Module 2: Pompen hoog debiet (mod-pompen)
+
+Een aparte ESP32 (los van de temperatuurmodule) met één relais. Surf je naar het IP-adres van de
+module (of `http://mod-pompen.local`), dan zie je de pagina **Debiet pompen**: één grote knop
+**Hoog / Laag** en onderaan *Huidige debiet: Hoog* of *Laag*. Relais aan = Hoog, relais af = Laag.
+De status volgt live; staat er *Geen verbinding met de module*, dan is de knop geblokkeerd.
+
+| | |
+|---|---|
+| Configuratie | [esphome/mod-pompen/mod-pompen.yaml](esphome/mod-pompen/mod-pompen.yaml) (geen geheimen, direct bruikbaar) |
+| Webpagina | [esphome/mod-pompen/pompen-ui/pompen.js](esphome/mod-pompen/pompen-ui/pompen.js) en [pompen.css](esphome/mod-pompen/pompen-ui/pompen.css), worden mee in de firmware gebakken |
+| Home Assistant (Device Builder) | Kopieer eerst de map `pompen-ui/` naar `/config/esphome/pompen-ui/` (add-on *Samba share* → share `config` → map `esphome`, of *File editor*), plak dan `mod-pompen.yaml` bij het apparaat en kies *Install* |
+| Webserver | Versie 3 zonder de standaardinterface van ESPHome (`js_url: ""`): alleen onze eigen `/0.css` en `/0.js`, niets van internet. Aanmelden met **digest** (wachtwoord gaat niet leesbaar over het netwerk); geen firmware-upload via de webpagina (`ota: false`) |
+| Flashen (OTA) | **Versleuteld** met de `api_encryption_key` (§9.3). Draait er nog firmware van vóór ESPHome 2026.9 op de module, flash dan één keer via USB |
+| Geheimen | Dezelfde `esphome/secrets.yaml` als module 1 (§9.2) |
+| Relais | **GPIO2** (D2) → IN van de relaismodule; VCC naar 5 V (of 3,3 V, zie de module), GND naar GND |
+| LED | De ingebouwde blauwe LED hangt ook aan GPIO2: LED aan = relais aan = Hoog |
+| Aanmelden | Gebruiker `admin`, wachtwoord `web_password` uit `secrets.yaml` |
+| Na stroomuitval | Relais altijd af, dus debiet **Laag** (`restore_mode: ALWAYS_OFF`) |
+| Logs | Verborgen pagina `http://mod-pompen.local/#logs`: live, alleen nieuwe regels sinds het openen |
+
+Schakelt het relais omgekeerd (Laag op de pagina = relais aangetrokken)? Dan is het een module met
+*low level trigger*: zet `relais_inverted: "true"` bovenaan de YAML en flash opnieuw. De LED brandt
+dan bij Laag; dat is normaal, want hij volgt het signaal op de pin, niet het relais.
+
+GPIO2 is een strapping-pin. Lukt flashen via USB niet terwijl het relais aangesloten is, koppel de
+draad naar IN dan even los. Flashen via Wi-Fi heeft daar geen last van.
+
+Flashen, volgens §9.3:
+
+```bash
+cd esphome/mod-pompen
+esphome run mod-pompen.yaml --device /dev/cu.usbserial-10   # eerste keer via USB
+esphome run mod-pompen.yaml --device mod-pompen.local       # daarna via Wi-Fi
+```
+
+Controle na het flashen: open `http://mod-pompen.local`, log in en druk op de knop. Het relais klikt,
+de blauwe LED gaat aan en onderaan staat *Huidige debiet: Hoog*.
+
+Het relais is ook beschikbaar in Home Assistant (zelfde `api_encryption_key`). Schakel je met het relais
+230 V, laat dat dan aansluiten door een elektricien; de relaismodule moet geschikt zijn voor de
+stroom van de pompen (of stuurt een contactor aan).
+
+### 9.6 Tests en hulpmiddelen (`esphome/debugging/`)
+
+Hulpmiddelen om een probleem stap voor stap te isoleren. Geen enkele ervan stuurt iets naar de
+cloud. Ze gebruiken dezelfde `secrets.yaml` (de link `debugging/secrets.yaml`) en worden geflasht
+zoals in §9.3, met `MAP` = `debugging`.
+
+| Vraag | Test | Nodig |
+|---|---|---|
+| Module 1 krijgt geen antwoord van de regelaar: welke instelling gebruikt die? | Scanfirmware op module 1 (§9.6.1) | Module 1 in het kastje |
+| Ligt het aan de ESP32 of aan de rest? | `modbus_scan.py` vanaf de Mac (§9.6.2) | USB-TTL-adapter + H28, of een USB-RS485-stick |
+| Werken de H28-modules en de bedrading? | Twee ESP32's met elkaar (§9.6.3) | 2× ESP32 + 2× H28, geen regelaar |
+| Hoe ziet het eruit in Home Assistant? | Demo mod-reader (§9.6.4) | 1 losse ESP32, geen bedrading |
+
+#### 9.6.1 Modbus-scanfirmware (mod-dulcopool-scan)
+
+[esphome/debugging/mod-dulcopool-scan.yaml](esphome/debugging/mod-dulcopool-scan.yaml) vervangt
+**tijdelijk** de gewone firmware op module 1. Ze heeft dezelfde naam (`mod-dulcopool`) en dezelfde
+sleutel, dus je flasht ze gewoon draadloos over de gewone firmware heen:
+
+```bash
+cd esphome/debugging
+esphome run mod-dulcopool-scan.yaml --device mod-dulcopool.local
+```
+
+De scan probeert om de 400 ms een andere combinatie: 4800–115200 baud, 8N2/8E1/8O1/8N1 en adressen
+1–10 (een ronde duurt ongeveer 1,5 minuut en begint dan opnieuw). Elk antwoord, ook onleesbare
+bytes, komt in de logs en op de webpagina (`http://mod-dulcopool.local`) onder *Scan: gevonden*.
+Tijdens de scan gaat er niets naar de cloud; de website wordt na 45 minuten grijs.
+
+- **Iets gevonden:** zet snelheid, pariteit, stopbits en adres in `mod-dulcopool/mod-dulcopool.yaml`
+  (`uart:` en `modbus_controller:`, zie §8.1).
+- **Niets gevonden:** de regelaar zendt niet. Controleer *Modbus on RS485* = RTU, de bedrading en de
+  massa (klem 18), of test de rest met §9.6.2 en §9.6.3.
+
+**Daarna altijd de gewone firmware terugzetten:**
+
+```bash
+cd esphome/mod-dulcopool
+esphome run mod-dulcopool.yaml --device mod-dulcopool.local
+```
+
+#### 9.6.2 Modbus-scan vanaf de Mac (modbus_scan.py)
+
+[esphome/debugging/modbus_scan.py](esphome/debugging/modbus_scan.py) doet dezelfde scan rechtstreeks
+vanaf de Mac, zonder ESP32. Zo sluit je de ESP32 en zijn firmware uit.
+
+Bedrading: USB-TTL-adapter TXD → H28 RXD, RXD → TXD, GND → GND, 3,3 V → VCC; H28 A+ → klem 31,
+B− → klem 32, GND → klem 18. Een USB-RS485-stick gaat rechtstreeks op klem 31/32/18.
+
+Het script gebruikt `pyserial`, dat al in de Python van ESPHome zit:
+
+```bash
+cd esphome/debugging
+/opt/homebrew/opt/esphome/libexec/bin/python modbus_scan.py                                 # toont de poorten
+/opt/homebrew/opt/esphome/libexec/bin/python modbus_scan.py /dev/cu.usbserial-XXXX          # volledige scan
+/opt/homebrew/opt/esphome/libexec/bin/python modbus_scan.py /dev/cu.usbserial-XXXX --snel   # alleen 19200 8N2 adres 1, herhaald
+```
+
+Elke ontvangen byte wordt getoond, met de combinatie waarbij ze binnenkwam.
+
+#### 9.6.3 RS-485 testen zonder regelaar (twee ESP32's)
+
+Antwoordt de regelaar niet, dan test je hiermee de H28-modules, de bedrading en de firmware los van
+de DULCOPOOL. Twee ESP32's met elk een H28 praten Modbus met elkaar, op een lage snelheid (1200 baud,
+8N2):
+
+| Firmware | Rol | Wat hij doet |
+|---|---|---|
+| [esphome/debugging/rs485-test-zender.yaml](esphome/debugging/rs485-test-zender.yaml) | Modbus-master | Stuurt elke 3 s een teller naar register 40011 van de ontvanger en leest 40001/40002 terug |
+| [esphome/debugging/rs485-test-ontvanger.yaml](esphome/debugging/rs485-test-ontvanger.yaml) | Modbus-slave, adres 1 | Bewaart de ontvangen teller, beantwoordt leesvragen met een vraagteller en zijn uptime |
+
+```text
+   ESP32 "zender"           H28 (1)                         H28 (2)           ESP32 "ontvanger"
+  ┌─────────────┐       ┌─────────────┐                 ┌─────────────┐       ┌─────────────┐
+  │ GPIO17 (D17)├──────►│ RXD      A+ ├─────────────────┤ A+      RXD │◄──────┤ (D17) GPIO17│
+  │ GPIO16 (D16)│◄──────┤ TXD      B− ├─────────────────┤ B−      TXD ├──────►│ (D16) GPIO16│
+  │ 3V3         ├───────┤ VCC     GND ├─────────────────┤ GND     VCC ├───────┤ 3V3         │
+  │ GND         ├───────┤ GND         │                 │         GND ├───────┤ GND         │
+  └──────┬──────┘       └─────────────┘                 └─────────────┘       └──────┬──────┘
+        USB                                                                          USB
+```
+
+- Aan de ESP32-kant is de bedrading **exact dezelfde** als in het kastje (§7.1): RXD van de H28 op
+  GPIO17, TXD op GPIO16, VCC op **3V3** (niet 5V).
+- Aan de bus-kant: A+ op A+, B− op B−, GND op GND. Korte draadjes volstaan; eindweerstanden zijn
+  bij deze lengte en snelheid niet nodig.
+- Voed beide ESP32's via USB (Mac, laders of powerbank). Niet tegelijk 12 V en USB op de module in
+  het kastje.
+
+Flashen: elk bordje apart via USB (daarna kan het draadloos):
+
+```bash
+cd esphome/debugging
+esphome run rs485-test-ontvanger.yaml --device /dev/cu.usbserial-XXXX
+esphome run rs485-test-zender.yaml --device /dev/cu.usbserial-YYYY
+```
+
+Wat je ziet als het werkt:
+
+| Waar | Teken dat het werkt |
+|---|---|
+| Lampjes H28 bij de zender | **RX** flitst (vraag gaat de bus op), meteen daarna **TX** (antwoord komt binnen) |
+| Lampjes H28 bij de ontvanger | **TX** flitst (vraag komt binnen), meteen daarna **RX** (antwoord gaat terug) |
+| Log zender (http://rs485-test-zender.local) | `>>> VERBINDING OK: de ontvanger antwoordt`, en de sensoren *Ontvanger: …* krijgen waarden |
+| Log ontvanger (http://rs485-test-ontvanger.local) | `>>> ONTVANGEN van de zender: 1, 2, 3…` en `Leesvraag … beantwoord` |
+
+Hoe je het resultaat leest:
+
+- **Werkt het**: de H28's, de GPIO's en de firmware zijn in orde. Het probleem zit dan bij de
+  regelaar of de kabel ernaartoe.
+- **Zender-RX flitst, ontvanger-TX niet**: het signaal komt niet over de bus; kijk A+/B−/GND na, of
+  wissel A+ en B− aan één kant.
+- **Ontvanger-TX flitst, maar geen antwoord**: kijk de draad H28 TXD → GPIO16 van de ontvanger na
+  en de draad GPIO17 → RXD.
+- **Wissel de H28's om** (en de ESP32's) om een defecte module te vinden.
+- Lukt 1200 baud niet, zet `baud: "9600"` in **beide** bestanden. Sommige modules met automatische
+  richting werken slecht op heel lage snelheden.
+
+Was een van de twee bordjes module 1 uit het kastje, zet daar dan de gewone firmware terug:
+
+```bash
+cd esphome/mod-dulcopool && esphome run mod-dulcopool.yaml --device /dev/cu.usbserial-XXXX
+```
+
+#### 9.6.4 Demo zonder regelaar (mod-reader)
+
+[esphome/debugging/mod-reader.yaml](esphome/debugging/mod-reader.yaml) is een losse ESP32 zonder
+bedrading die **doet alsof** ze de regelaar uitleest. Bedoeld om te tonen hoe de waarden in Home
+Assistant binnenkomen. Elke minuut een nieuwe waarde. De beweging is versneld (sinusgolf + kleinere
+tweede golf + wat ruis), zodat je binnen een half uur een volledige cyclus in de grafiek ziet:
+
+| Sensor | Bereik | Eenheid | Periode |
+|---|---|---|---|
+| Watertemperatuur | 24,0 – 30,0 | °C | 20 min |
+| pH | 6,8 – 7,8 | (pH) | 24 min |
+| Vrij chloor | 0,3 – 2,0 | mg/L (= ppm) | 16 min |
+
+```bash
+cd esphome/debugging
+esphome run mod-reader.yaml --device /dev/cu.usbserial-XXXX
+```
+
+Daarna kan het ook draadloos (`--device mod-reader.local`). In Home Assistant:
+Instellingen → Apparaten & diensten → *mod-reader* ontdekt → Configureren met de `api_encryption_key`.
+Het apparaat heet daar *Zwembad demo*; een kaart *Geschiedenis* met de drie sensoren toont de golven.
+Elke waarde staat ook in het logvenster (`[demo]`) op http://mod-reader.local.
 
 ## 10. Cloud en website
 
@@ -499,8 +829,8 @@ gratis limieten.
 | Waarde | Bestand | Veld |
 |---|---|---|
 | ThingSpeak Write API Key | `esphome/secrets.yaml` | `thingspeak_write_key` |
-| ThingSpeak Channel ID (3588555) | `website/index.html` | `thingspeakChannelId` |
-| Adafruit Username | `esphome/dulcopool-temperatuur.yaml` | `adafruit_username` |
+| ThingSpeak Channel ID (3588555) | Netlify-omgevingsvariabele (optioneel, standaard 3588555) | `THINGSPEAK_KANAAL` |
+| Adafruit Username | `esphome/secrets.yaml` | `adafruit_username` |
 | Adafruit Active Key | `esphome/secrets.yaml` | `adafruit_aio_key` |
 | Ubidots Default Token | `esphome/secrets.yaml` | `ubidots_token` |
 
@@ -545,28 +875,58 @@ gratis limieten.
 4. **Data → Dashboards** met een *Thermometer* en *Line chart*; optioneel **Data → Events** voor
    e-mailalarmen (te warm/koud, geen data).
 
-### 10.4 Website
+### 10.4 Website (Netlify)
 
-De website ([website/index.html](website/index.html), [website/assets/js/main.js](website/assets/js/main.js))
-leest `https://api.thingspeak.com/channels/3588555/feeds/last.json`, met `field1` als temperatuur
-en `created_at` als meetmoment:
+De site **ijsberen-boom** op Netlify (<https://ijsberen-boom.netlify.app>) bestaat uit deze delen:
 
-```js
-window.IJSBEREN_CONFIG = {
-  thingspeakChannelId: '3588555',
-  apiUrl: '',            // alleen voor een eigen backend (temperature_c + received_at)
-  refreshMs: 90 * 1000,  // elke 90 s opnieuw ophalen
-  staleAfterMin: 45      // 3 gemiste updates = "offline"
-};
+| Onderdeel | Bestand | Wat |
+|---|---|---|
+| Pagina `/` | [website/index.html](website/index.html) | "Bij de IJsberen in Boom is het water momenteel" met de temperatuur zo groot als het scherm toelaat, en "(laatste update: …)". Ververst elke 5 minuten. |
+| Pagina `/iframe.html` | [website/iframe.html](website/iframe.html) | Alleen de temperatuur, om in te sluiten. Kleuren (#457AB0, #26517D, wit) en lettertype Oswald van ijsberen-boom.be; het getal vult elk kader. Geen meting van de laatste 2 uur = leeg kader. |
+| Pagina `/demo.html` | [website/demo.html](website/demo.html) | De foto van het zwembad ([website/zwembad.jpg](website/zwembad.jpg), kopie van de banier van ijsberen-boom.be) schermvullend, met rechtsboven een vierkant vak met `iframe.html`; schaalt mee met het venster en is te vergroten aan de hoek linksonder. |
+| Pagina `/test.html` | [website/test.html](website/test.html) | Testpagina: per clouddienst de laatste meting en hoe oud ze is (*actueel*, *ouder dan 45 min*, *fout* of *niet ingesteld*), plus wat de website op dat moment toont. Ververst elke minuut. Niet geïndexeerd door zoekmachines. |
+| Functie `/api/temperatuur` | [netlify/functions/temperatuur.mjs](netlify/functions/temperatuur.mjs) | Vraagt de clouddiensten en geeft de meest recente meting terug als JSON (15 min gecachet). |
+| Functie `/api/bronnen` | [netlify/functions/bronnen.mjs](netlify/functions/bronnen.mjs) | Vraagt **alle drie** de clouddiensten rechtstreeks op, zonder cache, en geeft per dienst de meting of de fout terug. Voor `test.html`. |
+| Gedeelde code | [netlify/lib/bronnen.mjs](netlify/lib/bronnen.mjs) | Adressen en sleutels van ThingSpeak, Adafruit IO en Ubidots, gebruikt door beide functies. |
+
+Antwoord van `/api/temperatuur`, bv.:
+
+```json
+{"temperatuur": 6.74, "eenheid": "°C", "gemeten_op": "2026-12-02T13:20:51.000Z", "bron": "ThingSpeak", "actueel": true}
 ```
 
-| Situatie | Op de website |
-|---|---|
-| Geen Channel ID ingevuld | Voorbeeldwaarde 7,4 °C, gemarkeerd als voorbeeld |
-| Meting jonger dan 45 min | Temperatuur, groene "live"-stip en het tijdstip |
-| Laatste meting ouder dan 45 min | Laatste temperatuur met "Offline · laatste meting …" |
-| Kanaal nog leeg | "Nog geen metingen ontvangen" |
-| ThingSpeak onbereikbaar | "Watertemperatuur tijdelijk niet beschikbaar" |
+- **Cache.** Het antwoord blijft 15 minuten in de CDN van Netlify (`Netlify-CDN-Cache-Control:
+  durable, s-maxage=900`), gedeeld over alle locaties. De clouddiensten worden dus hoogstens één
+  keer per kwartier bevraagd, hoeveel bezoekers er ook zijn. Een foutantwoord (503) wordt niet bewaard.
+- **Bronnen.** ThingSpeak is openbaar en werkt altijd. Adafruit IO en Ubidots doen alleen mee als
+  hun sleutel als omgevingsvariabele in Netlify staat (Site configuration → Environment variables):
+  `ADAFRUIT_AIO_KEY` (en eventueel `ADAFRUIT_USERNAME`) en `UBIDOTS_TOKEN`. Er staan geen sleutels in de code.
+  Sinds 2 december 2026 staan beide sleutels erin: als *secret*, alleen voor functies, in de context
+  *Production* (Netlify laat geheime waarden niet toe in de context *Local development*). Na het
+  wijzigen van een variabele is een nieuwe deploy nodig. Verander je de sleutel in `secrets.yaml`,
+  pas hem dan ook hier aan.
+- **`actueel`** is `false` als de nieuwste meting ouder is dan 45 minuten.
+- **Oude metingen op de pagina.** De getoonde tijd is het tijdstempel van het datapunt in de cloudfeed.
+  De pagina rekent zelf de leeftijd uit (elke minuut opnieuw, ook als de functie niet bereikbaar is):
+
+  | Leeftijd van de meting | Op de pagina |
+  |---|---|
+  | ≤ 45 min | Temperatuur in het wit + "(laatste update: 2 dec 2026 14:20)" |
+  | 45 min – 2 uur | Dezelfde temperatuur, grijs |
+  | > 2 uur | "Geen recente meting", met "(laatste meting: 6,7 °C op …)" klein eronder |
+  | Nooit een meting ontvangen | "Geen meting beschikbaar" |
+
+**Opnieuw publiceren.** De site is niet aan GitHub gekoppeld; een wijziging gaat pas online na een
+nieuwe deploy (Netlify-dashboard, Netlify CLI of de Netlify-koppeling van Claude). Deploy alleen
+`netlify.toml`, `netlify/` en `website/`, niet de hele repository: `esphome/secrets.yaml` hoort
+niet op een server. Dashboard: <https://app.netlify.com/projects/ijsberen-boom>.
+
+Insluiten op een andere site (de grootte mag vrij gekozen worden):
+
+```html
+<iframe src="https://ijsberen-boom.netlify.app/iframe.html" title="Watertemperatuur"
+        style="border:0;width:200px;height:200px" loading="lazy"></iframe>
+```
 
 Een grafiek van de voorbije week als iframe:
 
@@ -574,6 +934,48 @@ Een grafiek van de voorbije week als iframe:
 <iframe width="450" height="260" style="border:1px solid #ccc"
   src="https://thingspeak.mathworks.com/channels/3588555/charts/1?days=7&type=line&title=Watertemperatuur&yaxis=%C2%B0C"></iframe>
 ```
+
+#### Mini-widget voor de clubsite
+
+`temperatuur.html` op de branch `gh-pages` is één losse pagina van 240 × 64 px in de kleuren van de banier
+van ijsberen-boom.be. Ze toont de temperatuur, het tijdstip van de meting en een groene stip als de meting
+actueel is. Een klik opent het ThingSpeak-kanaal.
+
+De widget staat op GitHub Pages: <https://sponnet.github.io/ijsberen-module/temperatuur.html>.
+Voeg op de clubsite in:
+
+```html
+<iframe src="https://sponnet.github.io/ijsberen-module/temperatuur.html" width="240" height="64"
+        title="Watertemperatuur" style="border:0;overflow:hidden" loading="lazy"></iframe>
+```
+
+GitHub Pages publiceert de branch `gh-pages`. Die bevat **alleen** `temperatuur.html` en `.nojekyll`, zodat
+de rest van de repository geen website wordt. De bron staat alleen op die branch. Aanpassen:
+
+```bash
+git worktree add ../ijsberen-gh-pages gh-pages
+```
+
+Bewerk `../ijsberen-gh-pages/temperatuur.html`, dan:
+
+```bash
+cd ../ijsberen-gh-pages && git commit -am "Widget bijwerken" && git push
+```
+
+Na ± 1 minuut staat de nieuwe versie online.
+
+- Ander kanaal: `temperatuur.html?kanaal=1234567`.
+- Leest `fields/1/last.json`: de laatste meting **mét** temperatuur. Testpunten met alleen het
+  Wi-Fi-signaal (§9.4.1) worden dus overgeslagen.
+- Het lettertype Oswald komt van fonts.bunny.net (privacyvriendelijk alternatief voor Google Fonts, geen cookies).
+
+| Situatie | In de widget |
+|---|---|
+| Meting jonger dan 45 min | `7,4 °C` · groene stip · "om 20:38" |
+| Ouder, vandaag | gedimde temperatuur · "laatst om 17:42" |
+| Ouder, andere dag | gedimde temperatuur · "laatst ma 23/11" |
+| Nog geen temperatuur | `–` · "nog geen meting" |
+| ThingSpeak onbereikbaar | `–` · "even niet beschikbaar" |
 
 ### 10.5 Data exporteren
 
@@ -584,47 +986,26 @@ Een grafiek van de voorbije week als iframe:
 
 ## 11. Stappenplan
 
-1. ~~Firmware flashen en werkbanktest~~ (gedaan, §9.3–9.4).
+1. ~~Firmware flashen en werkbanktest~~ (gedaan, §9.3, §9.4.3).
 2. ~~ThingSpeak-kanaal en website koppelen~~ (gedaan, kanaal 3588555).
-3. Montageplaat printen (§6), stepdown en zekering bestellen (§5).
-4. Op de regelaar: temperatuuringang en schaal opzoeken, Modbus instellen, kijken wat er aan
-   klem 17 hangt (§7.3, §8).
-5. Installeren en testen ter plaatse (§9.6).
+3. ~~Montageplaat printen, stepdown en zekering~~ (gedaan, §5–6).
+4. ~~Op de regelaar: temperatuuringang opzoeken en Modbus instellen~~ (gedaan: AI4, 19200 8N2, §8).
+5. ~~Installeren en testen ter plaatse~~ (gedaan, 2 december 2026, §9.4.4).
 6. Adafruit IO- en Ubidots-dashboards opzetten (§10.2–10.3).
 7. Een week opvolgen: elke 15 minuten een punt? Wi-Fi-signaal (field 2) beter dan −75 dBm?
 
 ## 12. Open punten
 
-- **Pariteit:** de handleiding toont als standaard 8N2, de briefing zei 8E1. Wat op de regelaar
-  staat, bepaalt het.
-- **Klem 17:** wat er al aan hangt, bepaalt of de module er gevoed kan worden (§7.3).
-- **Registers:** de registertabel en woordvolgorde komen uit de handleiding; bevestig ze bij de
-  eerste test ter plaatse.
+- **Modbus-storingen:** de log toont af en toe een antwoord dat niet klopt (`parse failed`, CRC-fout).
+  Een gemiste meting is geen probleem (de module leest elke 30 s), maar neemt het toe, kijk dan de
+  afsluitweerstand, de bias-schakelaars en de massa (klem 18) na (§9.4.6).
 - **H28 bij storing:** bij problemen met een lange kabel is een geïsoleerde module (bv. Waveshare
   TTL to RS485 (C)) de volgende stap.
 - **Ubidots:** STEM-limieten en API-host verschillen per account.
 
 ---
 
-## Bijlage A. Correcties op de briefing
-
-De briefing ([docs/BRIEFING.md](docs/BRIEFING.md)) is de basis van deze opzet. Deze punten zijn
-aangepast:
-
-| Briefing | Aangepast naar | Waarom |
-|---|---|---|
-| Pariteit `EVEN`, 1 stopbit | **NONE**, **2 stopbits** (8N2) | Standaard volgens de handleiding (p. 70–71) |
-| `byte_order: little_endian` | `value_type: FP32_R` | `byte_order` bestaat niet in ESPHome; `FP32_R` = laag woord eerst (p. 85) |
-| Alleen register 41203 (E1) | 42009 (AI3) als standaard, met AI4 en E1 erbij | 41203 is een regelkanaal; de temperatuur staat op een analoge ingang |
-| Menu *Instellingen → Interfaces → Modbus RTU* | *Settings → Communication → Communication settings → MODBUS* | Pad uit de handleiding (p. 70) |
-| A/B zonder klemnummers, geen massa | Klem 31 = A, 32 = B, 18 = C (GND) | Handleiding p. 23–24 en 67 |
-| `headers:` | `request_headers:` | Huidige naam in ESPHome |
-| ThingSpeak-sleutel in de URL | Header `THINGSPEAKAPIKEY` | Sleutel blijft in `secrets.yaml` en verschijnt niet in logs |
-| Laatste waarde wordt altijd verstuurd | Alleen bij een geldige meting van de laatste 2 minuten | Anders blijft een oude waarde na een storing "live" op de website |
-| Eerste verzending pas na 15 min | 2 min na opstarten, plus een knop | Sneller testen |
-| 5 V USB-voeding | 12 V uit de regelaar via stepdown en zekering | Geen stopcontact nodig |
-
-## Bijlage B. Bronnen
+## Bijlage A. Bronnen
 
 - [ProMinent DULCOPOOL Pro – productpagina](https://www.prominent.com/en/Products/Products/Measuring-Control-and-Sensor-Technology/Controllers/p-dulcopool-pro.html)
 - [DULCOPOOL Pro – officiële handleiding (PDF, Engels)](https://www.prominent.it/resources/OperatingInstructions/English/30667/990354-BA-DM-238-05-23-EN-DULCOPOOL-PRO-EN.pdf): klemmen p. 22–26, communicatie p. 66–78, registers p. 79–85

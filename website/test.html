@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Databronnen – test</title>
+<!--
+  Testpagina: welke van de drie clouddiensten (ThingSpeak, Adafruit IO, Ubidots) zijn actief en
+  actueel? Leest /api/bronnen (netlify/functions/bronnen.mjs, zonder cache) en ververst elke minuut.
+  Onderaan staat wat de website zelf toont (/api/temperatuur, 15 min gecachet).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #26517d; --blauw: #457ab0;
+    --bg: #f3f6fa; --kaart: #ffffff; --tekst: #17283b; --zacht: #5b6b7d; --lijn: #dbe3ec;
+    --groen: #1f8a4c; --groen-bg: #e3f4ea; --oranje: #a85d00; --oranje-bg: #fdf0dc;
+    --rood: #b42318; --rood-bg: #fde8e6; --grijs: #5b6b7d; --grijs-bg: #eceff3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1724; --kaart: #172334; --tekst: #e8eef5; --zacht: #9aabbd; --lijn: #2a3a50;
+      --groen: #5fd08f; --groen-bg: #143524; --oranje: #f0b458; --oranje-bg: #3a2a12;
+      --rood: #ff8a7f; --rood-bg: #3d1a17; --grijs: #9aabbd; --grijs-bg: #233247;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--bg); color: var(--tekst);
+    font: 16px/1.5 "Work Sans", system-ui, sans-serif;
+    padding: 24px 16px 48px;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  header { border-top: 6px solid var(--navy); padding-top: 16px; margin-bottom: 20px; }
+  h1 { font: 500 clamp(1.6rem, 5vw, 2.2rem)/1.15 Oswald, "Arial Narrow", sans-serif; letter-spacing: .01em; }
+  .sub { color: var(--zacht); margin-top: 4px; }
+  .balk { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 16px 0 20px; color: var(--zacht); font-size: .9rem; }
+  button {
+    font: 600 .95rem "Work Sans", system-ui, sans-serif; color: #fff; background: var(--blauw);
+    border: 0; border-radius: 6px; padding: 8px 16px; cursor: pointer;
+  }
+  button:hover { background: var(--navy); }
+  button:disabled { opacity: .6; cursor: wait; }
+  .kaarten { display: grid; gap: 12px; }
+  .kaart {
+    background: var(--kaart); border: 1px solid var(--lijn); border-left: 6px solid var(--grijs);
+    border-radius: 8px; padding: 14px 16px;
+    display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center;
+  }
+  .kaart.actueel { border-left-color: var(--groen); }
+  .kaart.oud { border-left-color: var(--oranje); }
+  .kaart.fout { border-left-color: var(--rood); }
+  .naam { font: 500 1.25rem/1.2 Oswald, "Arial Narrow", sans-serif; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .label { font: 600 .75rem/1 "Work Sans", sans-serif; text-transform: uppercase; letter-spacing: .05em; padding: 4px 8px; border-radius: 99px; color: var(--grijs); background: var(--grijs-bg); }
+  .actueel .label { color: var(--groen); background: var(--groen-bg); }
+  .oud .label { color: var(--oranje); background: var(--oranje-bg); }
+  .fout .label { color: var(--rood); background: var(--rood-bg); }
+  .temp { font: 500 2rem/1 Oswald, "Arial Narrow", sans-serif; text-align: right; grid-row: span 2; font-variant-numeric: tabular-nums; }
+  .temp small { font-size: .55em; color: var(--zacht); }
+  .details { color: var(--zacht); font-size: .9rem; }
+  .details b { color: var(--tekst); font-weight: 600; }
+  section.site { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--lijn); }
+  h2 { font: 500 1.2rem/1.2 Oswald, "Arial Narrow", sans-serif; margin-bottom: 6px; }
+  .site p { color: var(--zacht); }
+  .site p b { color: var(--tekst); }
+  .melding { background: var(--rood-bg); color: var(--rood); border-radius: 8px; padding: 12px 16px; }
+  @media (max-width: 480px) { .temp { font-size: 1.6rem; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Databronnen watertemperatuur</h1>
+    <p class="sub">Welke clouddiensten ontvangen de metingen van de DULCOPOOL-module, en hoe recent?</p>
+  </header>
+
+  <div class="balk">
+    <button id="knop" type="button">Nu opnieuw ophalen</button>
+    <span id="stand" aria-live="polite">Bezig met ophalen…</span>
+  </div>
+
+  <div class="kaarten" id="kaarten"></div>
+
+  <section class="site">
+    <h2>Wat de website toont</h2>
+    <p id="site">…</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  const kaarten = document.getElementById('kaarten');
+  const stand = document.getElementById('stand');
+  const site = document.getElementById('site');
+  const knop = document.getElementById('knop');
+  const getal = new Intl.NumberFormat('nl-BE', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+  const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  const delen = new Intl.DateTimeFormat('nl-BE', {
+    timeZone: 'Europe/Brussels', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  function datum(iso) {
+    const p = Object.fromEntries(delen.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+    return `${p.day} ${MAANDEN[p.month - 1]} ${p.year} ${p.hour}:${p.minute}:${p.second}`;
+  }
+  function leeftijd(min) {
+    if (min < 1) return 'net nu';
+    if (min < 60) return `${min} min geleden`;
+    const u = Math.floor(min / 60), m = min % 60;
+    if (u < 48) return `${u} u ${m} min geleden`;
+    return `${Math.round(u / 24)} dagen geleden`;
+  }
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function kaart(b, grens) {
+    let klasse, label, regel;
+    if (!b.ingesteld) {
+      klasse = 'uit'; label = 'niet ingesteld';
+      regel = esc(b.fout);
+    } else if (!b.ok) {
+      klasse = 'fout'; label = 'fout';
+      regel = `Kon niet lezen: <b>${esc(b.fout)}</b>${b.duur_ms != null ? ` (na ${b.duur_ms} ms)` : ''}`;
+    } else {
+      klasse = b.actueel ? 'actueel' : 'oud';
+      label = b.actueel ? 'actueel' : `ouder dan ${grens} min`;
+      regel = `Gemeten op <b>${datum(b.gemeten_op)}</b> · ${leeftijd(b.leeftijd_min)} · antwoord in ${b.duur_ms} ms`;
+    }
+    const temp = b.ok ? `${getal.format(b.temperatuur)}<small> °C</small>` : '–';
+    return `<article class="kaart ${klasse}">
+      <div class="naam">${esc(b.bron)} <span class="label">${label}</span></div>
+      <div class="temp">${temp}</div>
+      <div class="details">${regel}</div>
+    </article>`;
+  }
+
+  async function laad() {
+    knop.disabled = true;
+    stand.textContent = 'Bezig met ophalen…';
+    try {
+      const [rb, rt] = await Promise.all([
+        fetch('/api/bronnen', { cache: 'no-store' }),
+        fetch('/api/temperatuur', { cache: 'no-cache' }),
+      ]);
+      if (!rb.ok) throw new Error(`/api/bronnen gaf HTTP ${rb.status}`);
+      const d = await rb.json();
+      kaarten.innerHTML = d.bronnen.map((b) => kaart(b, d.actueel_na_min)).join('');
+      const actief = d.bronnen.filter((b) => b.ok && b.actueel).length;
+      stand.textContent = `${actief} van ${d.bronnen.length} bronnen actueel · opgehaald ${datum(d.opgehaald_op)} · ververst elke minuut`;
+
+      const t = await rt.json().catch(() => null);
+      site.innerHTML = rt.ok && t
+        ? `<b>${getal.format(t.temperatuur)} °C</b> van <b>${esc(t.bron)}</b>, gemeten op ${datum(t.gemeten_op)}. ` +
+          `De website kiest de nieuwste meting en bewaart het antwoord 15 minuten, dus het kan een kwartier achterlopen op de kaarten hierboven.`
+        : `Geen temperatuur: /api/temperatuur gaf HTTP ${rt.status}${t?.details ? ` (${esc(t.details.join('; '))})` : ''}.`;
+    } catch (e) {
+      kaarten.innerHTML = `<p class="melding">Ophalen mislukt: ${esc(e.message || e)}</p>`;
+      stand.textContent = 'Opnieuw over een minuut.';
+    } finally {
+      knop.disabled = false;
+    }
+  }
+
+  knop.addEventListener('click', laad);
+  laad();
+  setInterval(laad, 60 * 1000);
+})();
+</script>
+</body>
+</html>

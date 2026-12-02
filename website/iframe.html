@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watertemperatuur</title>
+<!--
+  Alleen de watertemperatuur, om in te sluiten op een andere site:
+    <iframe src="https://ijsberen-boom.netlify.app/iframe.html" title="Watertemperatuur"
+            style="border:0;width:200px;height:200px" loading="lazy"></iframe>
+  Past zich aan elke grootte aan: het getal vult het kader. Kleuren en lettertype (Oswald) van
+  ijsberen-boom.be. Is er geen meting van de laatste 2 uur, dan blijft het kader helemaal leeg.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #26517d;   /* cl1 van ijsberen-boom.be */
+    --blauw: #457ab0;  /* cl2 */
+    --wit: #ffffff;    /* cl3 */
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: transparent; overflow: hidden; }
+  #tegel {
+    height: 100%; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 2vmin;
+    background: var(--blauw); color: var(--wit);
+    /* vmin = kleinste zijde van het iframe: rand en hoeken schalen mee */
+    border-top: max(3px, 3vmin) solid var(--navy);   /* zoals de banier van de clubsite */
+    border-radius: 0 0 max(4px, 4vmin) max(4px, 4vmin);
+    font-family: Oswald, "Arial Narrow", sans-serif; font-weight: 500;
+    -webkit-font-smoothing: antialiased;
+  }
+  body.toon #tegel { display: flex; }
+  #label { font-weight: 400; font-size: max(8px, 13vmin); line-height: 1; letter-spacing: .04em; opacity: .85; }
+  #temp { line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #temp small { font-size: .55em; margin-left: .04em; vertical-align: .55em; }
+</style>
+</head>
+<body>
+<div id="tegel" role="img" aria-label="Watertemperatuur"><span id="label">Het water is</span><span id="temp"></span></div>
+<script>
+(() => {
+  const tegel = document.getElementById('tegel');
+  const tempEl = document.getElementById('temp');
+  const getal = new Intl.NumberFormat('nl-BE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const MAX_LEEFTIJD_MIN = 120;   // ouder dan 2 uur = niet beschikbaar = niets tonen
+  let laatste = null;
+
+  // Laat het getal het kader vullen, met wat marge (werkt voor elke verhouding).
+  function pasAan() {
+    if (!document.body.classList.contains('toon')) return;
+    const b = tegel.clientWidth * 0.84;
+    const label = document.getElementById('label').offsetHeight;
+    const h = (tegel.clientHeight - parseFloat(getComputedStyle(tegel).borderTopWidth) - label) * 0.68;
+    tempEl.style.fontSize = '100px';
+    const r = tempEl.getBoundingClientRect();
+    tempEl.style.fontSize = Math.max(8, Math.floor(100 * Math.min(b / r.width, h / r.height))) + 'px';
+  }
+
+  function toon() {
+    const op = laatste && new Date(laatste.gemeten_op);
+    const ok = op && Number.isFinite(laatste.temperatuur) && (Date.now() - op) / 6e4 <= MAX_LEEFTIJD_MIN;
+    document.body.classList.toggle('toon', !!ok);
+    if (!ok) { tempEl.textContent = ''; return; }
+    tempEl.innerHTML = `${getal.format(laatste.temperatuur)}<small>°C</small>`;
+    tegel.setAttribute('aria-label', `Watertemperatuur ${getal.format(laatste.temperatuur)} graden`);
+    pasAan();
+  }
+
+  async function laad() {
+    try {
+      const res = await fetch('/api/temperatuur', { cache: 'no-cache' });
+      if (res.ok) laatste = await res.json();
+    } catch {}
+    toon();
+  }
+
+  new ResizeObserver(pasAan).observe(document.documentElement);
+  document.fonts?.ready.then(pasAan);
+  laad();
+  setInterval(laad, 5 * 60 * 1000);
+  setInterval(toon, 60 * 1000);
+})();
+</script>
+</body>
+</html>

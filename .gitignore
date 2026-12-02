@@ -1,10 +1,6 @@
-# Geheimen en persoonlijke configuratie (zie esphome/*.example.yaml)
+# Geheimen (zie esphome/secrets.example.yaml)
 esphome/secrets.yaml
-esphome/dulcopool-temperatuur.yaml
-esphome/.esphome/
-ES3C50P/secrets.yaml
-ES3C50P/dulcopool-scherm.yaml
-ES3C50P/.esphome/
+esphome/**/.esphome/
 
 # Uittreksels uit de handleiding van ProMinent (auteursrecht): alleen lokaal
 docs/klemmen/
