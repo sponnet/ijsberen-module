@@ -1,5 +1,6 @@
 // De drie clouddiensten waar de DULCOPOOL-module elke 15 minuten de watertemperatuur naartoe post.
-// Gedeeld door netlify/functions/temperatuur.mjs (/api/temperatuur) en bronnen.mjs (/api/bronnen).
+// Gedeeld door netlify/functions/temperatuur.mjs (/api/temperatuur), bronnen.mjs (/api/bronnen)
+// en historiek.mjs (/api/historiek).
 //
 // ThingSpeak is openbaar en werkt altijd. Adafruit IO en Ubidots hebben een sleutel nodig, als
 // omgevingsvariabele in Netlify (Project configuration → Environment variables):
@@ -10,7 +11,9 @@
 export const ACTUEEL_MINUTEN = 45; // de module post elke 15 min: 3 gemiste posts = niet meer actueel
 const TIMEOUT_MS = 6000;
 
-async function haalJson(url, headers = {}) {
+export const thingspeakKanaal = () => process.env.THINGSPEAK_KANAAL || '3588555';
+
+export async function haalJson(url, headers = {}) {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
@@ -22,8 +25,7 @@ export const BRONNEN = [
     nodig: null,
     ingesteld: () => true,
     lees: async () => {
-      const kanaal = process.env.THINGSPEAK_KANAAL || '3588555';
-      const d = await haalJson(`https://api.thingspeak.com/channels/${kanaal}/fields/1/last.json`);
+      const d = await haalJson(`https://api.thingspeak.com/channels/${thingspeakKanaal()}/fields/1/last.json`);
       return { waarde: parseFloat(d?.field1), op: d?.created_at };
     },
   },

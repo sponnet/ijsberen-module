@@ -1,7 +1,17 @@
-// Eigen webpagina voor het relais "Pompen hoog debiet".
-// Toont alleen een Hoog/Laag-knop en het huidige debiet. De status komt live binnen via /events
-// (Server-Sent Events van ESPHome); de knop stuurt turn_on / turn_off naar de REST-API.
+// Eigen webpagina voor de pompenmodule.
+// Toont een Hoog/Laag-knop voor het relais "Pompen hoog debiet" en daaronder een overzicht van
+// het gemeten debiet en de ingangen (pompen, storingen, waterniveau). Alles komt live binnen via
+// /events (Server-Sent Events van ESPHome); de knop stuurt turn_on / turn_off naar de REST-API.
 // Verborgen extra: http://<ip>/#logs toont de live logs van de module.
+
+// De HTML van ESPHome heeft geen viewport-tag: zonder deze regel toont een gsm de pagina als
+// een uitgezoomde desktoppagina van 980 px breed.
+if (!document.querySelector('meta[name="viewport"]')) {
+  const m = document.createElement("meta");
+  m.name = "viewport";
+  m.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+  document.head.prepend(m);
+}
 
 const NAAM = "Pompen hoog debiet"; // naam van de switch in de YAML (voor de REST-API)
 const TITEL = "Debiet pompen";      // titel op de pagina
@@ -13,9 +23,54 @@ const app = document.createElement("main");
 app.id = "pomp";
 app.innerHTML =
   '<h1></h1><button id="knop" type="button" disabled>…</button>' +
-  '<div id="status" role="status" aria-live="polite">Verbinden…</div>';
+  '<div id="status" role="status" aria-live="polite">Verbinden…</div>' +
+  '<dl id="overzicht"></dl>';
 app.querySelector("h1").textContent = TITEL;
 document.body.appendChild(app);
+
+// Overzicht onder de knop. "naam" = naam van de entiteit in de YAML; tekst(aan) geeft de
+// weergave van een binaire sensor, alarm = true kleurt de regel rood wanneer hij aan staat.
+const RIJEN = [
+  { domein: "sensor", naam: "Debiet", label: "Gemeten debiet" },
+  { domein: "binary_sensor", naam: "Pomp 1", label: "Pomp 1", tekst: (a) => (a ? "Draait" : "Stil") },
+  { domein: "binary_sensor", naam: "Pomp 2", label: "Pomp 2", tekst: (a) => (a ? "Draait" : "Stil") },
+  { domein: "binary_sensor", naam: "Storing 1", label: "Storing 1", tekst: (a) => (a ? "Storing" : "OK"), alarm: true },
+  { domein: "binary_sensor", naam: "Storing 2", label: "Storing 2", tekst: (a) => (a ? "Storing" : "OK"), alarm: true },
+  { domein: "binary_sensor", naam: "Waterniveau", label: "Waterniveau", tekst: (a) => (a ? "Contact dicht" : "Contact open") },
+];
+const overzicht = document.getElementById("overzicht");
+for (const rij of RIJEN) {
+  const dt = document.createElement("dt");
+  dt.textContent = rij.label;
+  rij.el = document.createElement("dd");
+  rij.el.textContent = "–";
+  overzicht.append(dt, rij.el);
+}
+
+// Herkent een /events-bericht voor een entiteit: name_id = huidige notatie ("domein/Naam"),
+// id = oude notatie ("domein-object_id"; vanaf ESPHome 2026.8 gelijk aan name_id).
+function isEntiteit(d, domein, naam) {
+  const objectId = naam.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const nieuw = domein + "/" + naam;
+  return d.name_id === nieuw || d.id === nieuw || d.id === domein + "-" + objectId;
+}
+
+function werkRijBij(d) {
+  for (const rij of RIJEN) {
+    if (!isEntiteit(d, rij.domein, rij.naam)) continue;
+    if (rij.domein === "sensor") {
+      const ok = typeof d.value === "number" && isFinite(d.value);
+      rij.el.textContent = ok ? d.state || d.value.toFixed(1) : "–";
+      rij.el.className = "";
+    } else {
+      const aan = d.value === true || d.state === "ON";
+      rij.el.textContent = rij.tekst(aan);
+      rij.el.className = aan ? (rij.alarm ? "alarm" : "aan") : "";
+    }
+    return true;
+  }
+  return false;
+}
 
 // Logpagina (#logs): live logs van de module, alleen nieuwe regels sinds het openen.
 const logboek = document.createElement("section");
@@ -84,9 +139,7 @@ function zetStatus(waarde) {
 }
 
 function isOnzeSwitch(d) {
-  // name_id = huidige notatie; id = oude notatie (vanaf ESPHome 2026.8 gelijk aan name_id)
-  const nieuw = "switch/" + NAAM;
-  return d.name_id === nieuw || d.id === nieuw || d.id === "switch-pompen_hoog_debiet";
+  return isEntiteit(d, "switch", NAAM);
 }
 
 knop.addEventListener("click", async () => {
@@ -114,6 +167,7 @@ function verbind() {
     try {
       const d = JSON.parse(ev.data);
       if (isOnzeSwitch(d)) zetStatus(d.value === true || d.state === "ON");
+      else werkRijBij(d);
     } catch (e) { /* andere berichten negeren */ }
   });
   es.addEventListener("log", (ev) => logRegel(ev.data));

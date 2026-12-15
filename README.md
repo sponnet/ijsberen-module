@@ -7,6 +7,100 @@ De website toont de laatste meting.
 
 ---
 
+## De setup in het kort
+
+Stand van 15 december 2026: alles werkt. Twee ESP32-modules in de technische ruimte, allebei met
+ESPHome en een eigen webpagina, die via het lokale Wi-Fi-netwerk met elkaar praten.
+
+```mermaid
+flowchart LR
+    R["DULCOPOOL Pro<br/>regelaar"] -- "Modbus RTU (RS-485)<br/>+ 12 V voeding" --> D["mod-dulcopool<br/>ESP32 + RS-485"]
+    D -- "HTTPS, elke 15 min<br/>(alleen temperatuur)" --> C["ThingSpeak · Adafruit IO · Ubidots<br/>→ website"]
+    P["mod-pompen<br/>ESP32 DevKit V1"] -- "waarden (UDP, versleuteld)" --> D
+    D -- "opdracht hoog/laag" --> P
+    P -- "GPIO2" --> REL["Relais<br/>pompen hoog debiet"]
+    FM["Debietmeter"] -- "analoog, GPIO32" --> P
+    K["Statuscontacten<br/>pomp 1/2, storing 1/2,<br/>waterniveau"] --> P
+    G["Gsm / laptop<br/>op het Wi-Fi"] -. "webpagina" .-> D
+    G -. "webpagina" .-> P
+```
+
+### De twee modules
+
+| | **mod-dulcopool** (module 1) | **mod-pompen** (module 2) |
+|---|---|---|
+| Taak | Leest pH, redox, vrije chloor en watertemperatuur uit de regelaar; stuurt de temperatuur naar de cloud; toont ook alles van de pompen en kan de pompen hoog/laag zetten | Schakelt het relais "pompen hoog debiet", meet het debiet en leest de statuscontacten van de pompinstallatie |
+| Hardware | NodeMCU ESP32 + H28 RS-485-module op de montageplaat (§5–7), gevoed met 12 V uit de regelaar | ESP32 DevKit V1 (ESP32-WROOM-32D), 1-kanaals relaismodule, debietmeter, 5 potentiaalvrije contacten |
+| Adres | `http://mod-dulcopool.local` (nu 192.168.1.106) | `http://mod-pompen.local` (nu 192.168.1.107) |
+| Webpagina | Eigen startpagina, gemaakt voor de gsm: **Zwembad** (pH, vrije chloor, temperatuur, redox), **Pompen** (debiet, storing pomp 1/2, pomp 1/2 draait of niet, verbinding, schakelaar *Laag / Hoog*), **Beheer** (module herstarten), daaronder de live logs | Grote knop *Hoog / Laag* en een overzicht van debiet, pompen, storingen en waterniveau; logs op `/#logs` |
+| Firmware | [esphome/mod-dulcopool/mod-dulcopool.yaml](esphome/mod-dulcopool/mod-dulcopool.yaml) + [dulcopool-ui/](esphome/mod-dulcopool/dulcopool-ui/dulcopool.js) | [esphome/mod-pompen/mod-pompen.yaml](esphome/mod-pompen/mod-pompen.yaml) + [pompen-ui/](esphome/mod-pompen/pompen-ui/pompen.js) |
+| Details | §8, §9.4 | §9.5 |
+
+De IP-adressen komen van de router (DHCP) en kunnen veranderen; de `.local`-namen blijven altijd
+gelden. Werkt `.local` niet op een toestel (sommige Android-gsm's), zoek dan het IP-adres op in de
+router.
+
+**Aanmelden op de webpagina's:** gebruiker `admin`. Hint voor het wachtwoord: *paswoord van de
+Wifi*. Het staat als `web_password` in `esphome/secrets.yaml` en in de wachtwoordkluis van de club
+(§9.2).
+
+### Hoe de twee samenwerken
+
+- mod-pompen stuurt al zijn waarden (debiet, pompen, storingen, waterniveau en de stand van het
+  relais) bij elke wijziging en minstens elke 15 s **versleuteld per UDP-broadcast** naar
+  mod-dulcopool (ESPHome `packet_transport`, poort 18511, sleutel `pompen_link_key`).
+- De schakelaar *Laag / Hoog* op mod-dulcopool stuurt langs dezelfde weg een opdracht terug.
+  mod-pompen voert alleen een **nieuwe** druk uit; na een herstart of stroomuitval blijft het relais
+  **uit** (laag debiet), ook als er nog een oude opdracht rondgaat.
+- Hoor mod-dulcopool 60 s niets van mod-pompen, dan staat *Verbinding* in het rood en worden de
+  pompwaarden onbekend: er blijven nooit oude waarden staan.
+- Beide modules moeten op **hetzelfde Wi-Fi-netwerk** zitten; een broadcast gaat niet van het ene
+  netwerk naar het andere.
+- Pompwaarden, pH, redox en chloor blijven **lokaal**; alleen de watertemperatuur gaat naar de cloud.
+
+### Aansluitschema mod-dulcopool
+
+Regelaar → RS-485 (H28) → ESP32, met 12 V uit de regelaar via een stepdown. Volledige uitleg en
+klemmenplan in §7.
+
+![Aansluitschema mod-dulcopool](docs/aansluitschema_dulcopool_esp32.svg)
+
+### Aansluitschema mod-pompen
+
+![Aansluitschema mod-pompen](docs/aansluitschema_pompen_esp32.svg)
+
+| GPIO | Draad | Functie |
+|---|---|---|
+| 2 (D2) | groen | Uitgang naar IN van het relais *hoog debiet*; ook de blauwe LED op het bord (LED aan = Hoog) |
+| 32 (D32) | blauw | Debietmeter, analoog 0–3,1 V; geijkt op 1,90 V = 165 m³/h (§9.5) |
+| 21 (D21) | oranje | Pomp 1 draait |
+| 19 (D19) | geel | Pomp 2 draait |
+| 5 (D5) | paars | Storing pomp 1 |
+| 15 (D15) | grijs | Storing pomp 2 |
+| 4 (D4) | blauw, gemarkeerd | Waterniveau (vlotter) |
+| GND | zwart | Gemeenschappelijke massa van contacten, debietmeter en relais |
+| VIN | rood | 5 V naar VCC van het relais |
+
+De ingangen zijn potentiaalvrije contacten naar GND (contact dicht = aan), zonder externe spanning.
+Laat 230 V aan de relaiskant aansluiten door een elektricien.
+
+### Flashen
+
+Beide modules worden draadloos (OTA, versleuteld) bijgewerkt vanaf de Mac, in de map `esphome/`:
+
+```bash
+esphome run mod-dulcopool/mod-dulcopool.yaml --device mod-dulcopool.local
+```
+
+```bash
+esphome run mod-pompen/mod-pompen.yaml --device mod-pompen.local
+```
+
+Via USB: `--device /dev/cu.usbserial-XXXX`. Lukt flashen van mod-pompen via USB niet, koppel dan
+even de groene draad (GPIO2, strapping-pin) los. Meer in §9.3.
+
+---
+
 ## 1. In één oogopslag
 
 ```mermaid
@@ -79,23 +173,25 @@ flowchart LR
 | ThingSpeak | Kanaal **3588555** "ijsberen - dulcopool", publiek, velden *watertemperatuur* en *Wi-Fi signaal* |
 | Website | Online op <https://ijsberen-boom.netlify.app> (2 december 2026), leest via de Netlify-functie |
 | Adafruit IO, Ubidots | Ontvangen elke 15 minuten de temperatuur; dashboards nog op te zetten |
+| mod-pompen (15 december 2026) | **Werkt.** Relais op GPIO2, debietmeter geijkt (1,90 V = 165 m³/h), statuscontacten; waarden en schakelaar zichtbaar op mod-dulcopool (§9.5) |
 
 ## 4. Projectbestanden
 
 | Bestand | Wat | In git |
 |---|---|---|
-| [esphome/mod-dulcopool/](esphome/mod-dulcopool/mod-dulcopool.yaml) | Module 1, DULCOPOOL modbus lezer: `mod-dulcopool.yaml`, werkt vanop de Mac én in de ESPHome Device Builder (§9.4) | ✓ |
+| [esphome/mod-dulcopool/](esphome/mod-dulcopool/mod-dulcopool.yaml) | Module 1, DULCOPOOL modbus lezer: `mod-dulcopool.yaml` met eigen startpagina in `dulcopool-ui/`, werkt vanop de Mac én in de ESPHome Device Builder (§9.4) | ✓ |
 | [esphome/secrets.example.yaml](esphome/secrets.example.yaml) | Sjabloon voor Wi-Fi, wachtwoorden en API-sleutels → kopieer naar `secrets.yaml` (§9.2) | ✓ |
 | `esphome/secrets.yaml` | Jouw ingevulde geheimen; hoofdkopie in de wachtwoordkluis (§9.2) | ✗ (`.gitignore`) |
 | `esphome/*/secrets.yaml` | Link naar `esphome/secrets.yaml` in elke firmwaremap (§9.2) | ✗ (`.gitignore`) |
-| [esphome/mod-pompen/](esphome/mod-pompen/mod-pompen.yaml) (met `pompen-ui/`) | Module 2: relais "Pompen hoog debiet" met eigen webpagina "Debiet pompen" (Hoog/Laag, §9.5) | ✓ |
+| [esphome/mod-pompen/](esphome/mod-pompen/mod-pompen.yaml) (met `pompen-ui/`) | Module 2: relais "Pompen hoog debiet", debietmeter en statusingangen, met eigen webpagina "Debiet pompen" (§9.5) | ✓ |
 | [esphome/debugging/](esphome/debugging/) | Tests: Modbus-scanfirmware, `modbus_scan.py` voor de Mac, RS-485-testset met twee ESP32's en de demo `mod-reader.yaml` (§9.6) | ✓ |
 | [montageplaat/esp32-rs485-montageplaat.stl](montageplaat/esp32-rs485-montageplaat.stl) | Montageplaat om te 3D-printen (§6) | ✓ |
 | [montageplaat/esp32-rs485-montageplaat.sc](montageplaat/esp32-rs485-montageplaat.sc) | Parametrisch ontwerp van de montageplaat (SolidCraft) | ✓ |
 | [docs/aansluitschema_dulcopool_esp32.svg](docs/aansluitschema_dulcopool_esp32.svg) | Aansluitschema (§7) | ✓ |
+| [docs/aansluitschema_pompen_esp32.svg](docs/aansluitschema_pompen_esp32.svg) | Aansluitschema module 2, pompen (§9.5) | ✓ |
 | [website/index.html](website/index.html) | De website: schermvullende watertemperatuur (§10.4) | ✓ |
-| [website/iframe.html](website/iframe.html), [demo.html](website/demo.html), [test.html](website/test.html) | Widget om in te sluiten, demo op de zwembadfoto, testpagina met de drie databronnen (§10.4) | ✓ |
-| [netlify/functions/](netlify/functions/), [netlify/lib/bronnen.mjs](netlify/lib/bronnen.mjs), [netlify.toml](netlify.toml) | Netlify-functies `/api/temperatuur` en `/api/bronnen`, de gedeelde code voor de drie clouddiensten, en de siteconfiguratie (§10.4) | ✓ |
+| [website/historiek.html](website/historiek.html), [iframe.html](website/iframe.html), [demo.html](website/demo.html), [test.html](website/test.html) | Grafiek van de laatste 30 dagen, widget om in te sluiten, demo op de zwembadfoto, testpagina met de drie databronnen (§10.4) | ✓ |
+| [netlify/functions/](netlify/functions/), [netlify/lib/bronnen.mjs](netlify/lib/bronnen.mjs), [netlify.toml](netlify.toml) | Netlify-functies `/api/temperatuur`, `/api/historiek` en `/api/bronnen`, de gedeelde code voor de drie clouddiensten, en de siteconfiguratie (§10.4) | ✓ |
 | `docs/klemmen/` | Klemmenpagina's uit de handleiding van ProMinent | ✗ (auteursrecht, alleen lokaal) |
 
 ---
@@ -404,6 +500,7 @@ Alle wachtwoorden en sleutels staan in **één bestand**: `esphome/secrets.yaml`
 | `thingspeak_write_key` | Write API Key van kanaal 3588555 | mod-dulcopool | Nieuwe sleutel aanmaken op ThingSpeak, invullen, flashen |
 | `adafruit_username`, `adafruit_aio_key` | Adafruit IO-account en Active Key | mod-dulcopool | Nieuwe key op io.adafruit.com |
 | `ubidots_token` | Ubidots Default Token | mod-dulcopool | Nieuw token in het Ubidots-profiel |
+| `pompen_link_key` | Versleuteling van de link mod-pompen → mod-dulcopool (§9.5). Maak er een met `openssl rand -base64 32` | mod-pompen, mod-dulcopool | Nieuwe sleutel invullen en **beide** modules flashen; zolang ze verschillen, komen de pompwaarden niet door |
 
 De leessleutels van de **website** staan hier niet in: die zijn Netlify-omgevingsvariabelen (§10.4).
 
@@ -533,7 +630,8 @@ In Home Assistant heet ze *DULCOPOOL modbus lezer*.
 | Versturen | Elke 15 min en 2 min na het opstarten; alleen als "Meting actueel" aan staat |
 | Verbindingstest | Schakelaar "Test: Wi-Fi-signaal versturen zonder meting" (standaard **aan**): zonder actuele meting gaat alleen het Wi-Fi-signaal naar ThingSpeak (`field2`). Zet hem uit zodra de regelaar antwoordt (§9.4.4). |
 | Cloud | **Alleen de watertemperatuur**: HTTPS-POST naar ThingSpeak (`field1` = temperatuur, `field2` = Wi-Fi-signaal), Adafruit IO en Ubidots; certificaten worden gecontroleerd |
-| Webpagina | `http://mod-dulcopool.local` (gebruiker `admin`): live waarden, log, knoppen "Nu naar de cloud sturen" en "Herstarten" |
+| Pompen | Ontvangt de waarden van mod-pompen (versleutelde UDP, `pompen_link_key`): *Pompen: debiet*, *pomp 1/2*, *storing 1/2*, *waterniveau* en *verbinding*. Schakelaar *Pompen: hoog debiet* stuurt het relais op mod-pompen. Alleen lokaal, niet naar de cloud (§9.5) |
+| Webpagina | `http://mod-dulcopool.local` (gebruiker `admin`): eigen startpagina (kaarten onder elkaar, gemaakt voor de gsm) met de blokken **Zwembad** (pH, vrije chloor, temperatuur, redox), **Pompen** (debiet, storing pomp 1/2, pomp 1/2 draait of niet, verbinding, schakelaar *Laag / Hoog*) en **Beheer** (module herstarten), daaronder de live logs en ingeklapt *Alle waarden van de module* (ruwe Modbus-registers). Code in [dulcopool-ui/](esphome/mod-dulcopool/dulcopool-ui/dulcopool.js), mee in de firmware gebakken; niets van internet. De knop "Nu naar de cloud sturen" en de testschakelaar staan niet op de pagina, wel in Home Assistant. In de Device Builder: kopieer eerst de map `dulcopool-ui/` naar `/config/esphome/dulcopool-ui/` |
 | Wi-Fi | Bij geen verbinding na ± 1 min: hotspot `mod-dulcopool fallback` om een nieuw netwerk in te stellen |
 | Updates | Via Wi-Fi (OTA), versleuteld met de `api_encryption_key` |
 
@@ -623,10 +721,39 @@ over.
 
 ### 9.5 Module 2: Pompen hoog debiet (mod-pompen)
 
-Een aparte ESP32 (los van de temperatuurmodule) met één relais. Surf je naar het IP-adres van de
-module (of `http://mod-pompen.local`), dan zie je de pagina **Debiet pompen**: één grote knop
-**Hoog / Laag** en onderaan *Huidige debiet: Hoog* of *Laag*. Relais aan = Hoog, relais af = Laag.
-De status volgt live; staat er *Geen verbinding met de module*, dan is de knop geblokkeerd.
+Een aparte ESP32 (los van de temperatuurmodule) met één relais, een analoge debietmeter en vijf
+statusingangen. Surf je naar het IP-adres van de module (of `http://mod-pompen.local`), dan zie je
+de pagina **Debiet pompen**: één grote knop **Hoog / Laag**, daaronder *Huidige debiet: Hoog* of
+*Laag* en een overzicht met het gemeten debiet, pomp 1/2 (*Draait / Stil*), storing 1/2
+(*OK / Storing*, rood bij storing) en het waterniveau. Relais aan = Hoog, relais af = Laag. Alles
+volgt live; staat er *Geen verbinding met de module*, dan is de knop geblokkeerd.
+
+Pinnen en draadkleuren (zelfde pinnen als de oude Arduino-sketch `Websocket_ESP32_Pavame_V2.ino`):
+
+![Aansluitschema mod-pompen](docs/aansluitschema_pompen_esp32.svg)
+
+| GPIO | Draad | Functie | Naam in de sketch |
+|---|---|---|---|
+| 2 | groen | Uitgang → IN van de relaismodule (hoog debiet); ook de ingebouwde blauwe LED | `HOGE_SNELHEID_PIN` (was GPIO23) |
+| 32 | blauw | Analoge ingang debietmeter, 0–3,1 V | (actieve `loop()`: `analogRead(32)`) |
+| 21 | oranje | Pomp 1 draait | `POMP1_PIN` |
+| 19 | geel | Pomp 2 draait | `POMP2_PIN` |
+| 5 | paars | Storing 1 | `FOUT1_PIN` |
+| 15 | grijs | Storing 2 | `FOUT2_PIN` |
+| 4 | blauw | Waterniveau | `WATERNIVEAU_PIN` |
+
+- **Twee blauwe draden**: debietmeter en waterniveau zijn allebei blauw. Markeer er één (tape of
+  label) zodat ze niet verwisseld worden.
+- **Ingangen**: potentiaalvrij contact tussen de pin en GND, zonder externe spanning. De module
+  gebruikt de interne pull-up: contact dicht = aan (net als *active LOW* in de sketch). Werkt een
+  ingang omgekeerd, zet dan `ingangen_inverted: "false"`.
+- **Storing 1** zat in de oude kast niet op GPIO5; bij de nieuwe bedrading gaat de paarse draad wel
+  naar GPIO5. GPIO5 en GPIO15 zijn strapping-pinnen, maar een gesloten contact bij het opstarten
+  stoort niet.
+- **Debietmeter**: maximaal 3,3 V op de pin. Een sensor met 0–10 V of 4–20 mA heeft eerst een
+  spanningsdeler of shuntweerstand nodig. *Debiet spanning* toont de gemeten spanning; *Debiet*
+  rekent die lineair om met `debiet_v_min`, `debiet_v_max` en `debiet_max` bovenaan de YAML. Die
+  staan voorlopig op 0–3,0 V = 0–100 m³/h: vul de waarden van de debietmeter in.
 
 | | |
 |---|---|
@@ -636,18 +763,18 @@ De status volgt live; staat er *Geen verbinding met de module*, dan is de knop g
 | Webserver | Versie 3 zonder de standaardinterface van ESPHome (`js_url: ""`): alleen onze eigen `/0.css` en `/0.js`, niets van internet. Aanmelden met **digest** (wachtwoord gaat niet leesbaar over het netwerk); geen firmware-upload via de webpagina (`ota: false`) |
 | Flashen (OTA) | **Versleuteld** met de `api_encryption_key` (§9.3). Draait er nog firmware van vóór ESPHome 2026.9 op de module, flash dan één keer via USB |
 | Geheimen | Dezelfde `esphome/secrets.yaml` als module 1 (§9.2) |
-| Relais | **GPIO2** (D2) → IN van de relaismodule; VCC naar 5 V (of 3,3 V, zie de module), GND naar GND |
-| LED | De ingebouwde blauwe LED hangt ook aan GPIO2: LED aan = relais aan = Hoog |
+| Relais | **GPIO2** (D2, groene draad) → IN van de relaismodule; VCC naar 5 V (of 3,3 V, zie de module), GND naar GND |
+| LED | De ingebouwde blauwe LED hangt ook aan GPIO2: LED aan = pin hoog = relais aan = Hoog (bij `relais_inverted: "false"`). GPIO2 is een strapping-pin: lukt flashen via USB niet met het relais aangesloten, koppel de groene draad dan even los |
+| Home Assistant | Switch *Pompen hoog debiet*, sensoren *Debiet* en *Debiet spanning*, binaire sensoren *Pomp 1*, *Pomp 2*, *Storing 1*, *Storing 2*, *Waterniveau* |
+| Doorsturen naar mod-dulcopool | Alle waarden plus de stand van het relais gaan versleuteld per UDP-broadcast (poort 18511) naar mod-dulcopool, bij elke wijziging en minstens elke 15 s. Op `http://mod-dulcopool.local` staan ze als *Pompen: debiet*, *Pompen: pomp 1*, … |
+| Schakelen vanaf mod-dulcopool | *Pompen: hoog debiet* op mod-dulcopool is een schakelaar: ze toont de echte stand van het relais en stuurt bij een druk een versleutelde opdracht (met *rolling code*, dus niet opnieuw af te spelen) naar mod-pompen. Elke druk krijgt een nieuw volgnummer; mod-pompen voert alleen een nieuwe opdracht uit, nooit het herhalen van een oude. Schakel je daarna op mod-pompen zelf, dan blijft dat zo. Na een herstart van mod-pompen wordt een opdracht van vóór de herstart **niet** uitgevoerd: het relais blijft uit. Zonder verbinding is de schakelaar onbekend en gebeurt er niets |
+| Verbinding | *Pompen: verbinding* gaat af als er 60 s niets binnenkomt; de pompwaarden worden dan onbekend. Beide modules moeten op **hetzelfde Wi-Fi-netwerk** zitten (een broadcast gaat niet van het ene Wi-Fi-netwerk naar het andere) en dezelfde `pompen_link_key` hebben |
 | Aanmelden | Gebruiker `admin`, wachtwoord `web_password` uit `secrets.yaml` |
 | Na stroomuitval | Relais altijd af, dus debiet **Laag** (`restore_mode: ALWAYS_OFF`) |
 | Logs | Verborgen pagina `http://mod-pompen.local/#logs`: live, alleen nieuwe regels sinds het openen |
 
 Schakelt het relais omgekeerd (Laag op de pagina = relais aangetrokken)? Dan is het een module met
-*low level trigger*: zet `relais_inverted: "true"` bovenaan de YAML en flash opnieuw. De LED brandt
-dan bij Laag; dat is normaal, want hij volgt het signaal op de pin, niet het relais.
-
-GPIO2 is een strapping-pin. Lukt flashen via USB niet terwijl het relais aangesloten is, koppel de
-draad naar IN dan even los. Flashen via Wi-Fi heeft daar geen last van.
+*low level trigger*: zet `relais_inverted: "true"` bovenaan de YAML en flash opnieuw.
 
 Flashen, volgens §9.3:
 
@@ -657,8 +784,8 @@ esphome run mod-pompen.yaml --device /dev/cu.usbserial-10   # eerste keer via US
 esphome run mod-pompen.yaml --device mod-pompen.local       # daarna via Wi-Fi
 ```
 
-Controle na het flashen: open `http://mod-pompen.local`, log in en druk op de knop. Het relais klikt,
-de blauwe LED gaat aan en onderaan staat *Huidige debiet: Hoog*.
+Controle na het flashen: open `http://mod-pompen.local`, log in en druk op de knop. Het relais klikt
+en onderaan staat *Huidige debiet: Hoog*.
 
 Het relais is ook beschikbaar in Home Assistant (zelfde `api_encryption_key`). Schakel je met het relais
 230 V, laat dat dan aansluiten door een elektricien; de relaismodule moet geschikt zijn voor de
@@ -884,10 +1011,12 @@ De site **ijsberen-boom** op Netlify (<https://ijsberen-boom.netlify.app>) besta
 | Pagina `/` | [website/index.html](website/index.html) | "Bij de IJsberen in Boom is het water momenteel" met de temperatuur zo groot als het scherm toelaat, en "(laatste update: …)". Ververst elke 5 minuten. |
 | Pagina `/iframe.html` | [website/iframe.html](website/iframe.html) | Alleen de temperatuur, om in te sluiten. Kleuren (#457AB0, #26517D, wit) en lettertype Oswald van ijsberen-boom.be; het getal vult elk kader. Geen meting van de laatste 2 uur = leeg kader. |
 | Pagina `/demo.html` | [website/demo.html](website/demo.html) | De foto van het zwembad ([website/zwembad.jpg](website/zwembad.jpg), kopie van de banier van ijsberen-boom.be) schermvullend, met rechtsboven een vierkant vak met `iframe.html`; schaalt mee met het venster en is te vergroten aan de hoek linksonder. |
+| Pagina `/historiek.html` | [website/historiek.html](website/historiek.html) | Lijngrafiek van de watertemperatuur over de laatste 24 uur, 7 dagen (standaard) of 30 dagen, met een trendlijn die losse pieken negeert (lopende mediaan). Toont de laatste meting, laagste, hoogste en gemiddelde volgens de trend, en een tabel per dag. Gelinkt onderaan de homepage. |
 | Pagina `/test.html` | [website/test.html](website/test.html) | Testpagina: per clouddienst de laatste meting en hoe oud ze is (*actueel*, *ouder dan 45 min*, *fout* of *niet ingesteld*), plus wat de website op dat moment toont. Ververst elke minuut. Niet geïndexeerd door zoekmachines. |
 | Functie `/api/temperatuur` | [netlify/functions/temperatuur.mjs](netlify/functions/temperatuur.mjs) | Vraagt de clouddiensten en geeft de meest recente meting terug als JSON (15 min gecachet). |
+| Functie `/api/historiek` | [netlify/functions/historiek.mjs](netlify/functions/historiek.mjs) | Alle metingen van de laatste 30 dagen uit ThingSpeak (de enige bron met onbeperkte historiek, geen sleutel nodig), plus laagste, hoogste en gemiddelde per dag in Belgische tijd. 15 minuten gecachet. |
 | Functie `/api/bronnen` | [netlify/functions/bronnen.mjs](netlify/functions/bronnen.mjs) | Vraagt **alle drie** de clouddiensten rechtstreeks op, zonder cache, en geeft per dienst de meting of de fout terug. Voor `test.html`. |
-| Gedeelde code | [netlify/lib/bronnen.mjs](netlify/lib/bronnen.mjs) | Adressen en sleutels van ThingSpeak, Adafruit IO en Ubidots, gebruikt door beide functies. |
+| Gedeelde code | [netlify/lib/bronnen.mjs](netlify/lib/bronnen.mjs) | Adressen en sleutels van ThingSpeak, Adafruit IO en Ubidots, gebruikt door de drie functies. |
 
 Antwoord van `/api/temperatuur`, bv.:
 
@@ -1002,6 +1131,19 @@ Na ± 1 minuut staat de nieuwe versie online.
 - **H28 bij storing:** bij problemen met een lange kabel is een geïsoleerde module (bv. Waveshare
   TTL to RS485 (C)) de volgende stap.
 - **Ubidots:** STEM-limieten en API-host verschillen per account.
+
+## 13. Future Work
+
+<!-- Open issues voor later: één punt per regel. -->
+
+1. **Toegang van buitenaf voor geselecteerde gebruikers.** De startpagina van mod-dulcopool is nu
+   alleen bereikbaar op het Wi-Fi van het zwembad. Doel: een beperkte groep mensen kan ze ook van
+   thuis bekijken en de pompen schakelen. Idee: de module maakt zelf een uitgaande verbinding
+   (bv. via UDP) met een server waar ze naar connecteert, zodat er geen poort open moet in de
+   router; die server toont de pagina na aanmelding per gebruiker.
+2. **Google Agenda koppelen aan de verhuur van het zwembad.** Wanneer het zwembad verhuurd is,
+   mogen de pompen niet in het hoge regime: de verhuurperiodes uit de agenda zetten het relais
+   *hoog debiet* uit en blokkeren de schakelaar zolang de verhuur loopt.
 
 ---
 

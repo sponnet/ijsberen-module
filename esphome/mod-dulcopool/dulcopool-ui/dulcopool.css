@@ -1,0 +1,204 @@
+/* Mobile-first: de basisstijl is voor de gsm; grotere schermen krijgen alleen wat meer lucht. */
+:root {
+  --bg: #eef2f5;
+  --kaart: #ffffff;
+  --fg: #111a23;
+  --muted: #4f5b67;
+  --lijn: #e1e6eb;
+  --knop: #e3e9ee;
+  --on: #18864a;
+  --on-fg: #ffffff;
+  --warn: #c0392b;
+  --accent: #035d8a;
+  --gutter: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1317;
+    --kaart: #182027;
+    --fg: #f1f5f8;
+    --muted: #a7b2bd;
+    --lijn: #2a343d;
+    --knop: #27313a;
+    --on: #2bb365;
+    --warn: #ff6b5b;
+    --accent: #5cc8ff;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { margin: 0; padding: 0; width: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 18px;
+  line-height: 1.4;
+  overflow-x: hidden;
+}
+/* Standaardpagina van ESPHome verbergen */
+body > article, esp-app { display: none; }
+
+#dulco {
+  width: 100%;
+  padding: var(--gutter);
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+/* Kop */
+.kop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 2px 14px;
+}
+.kop h1 { margin: 0; font-size: 1.35rem; line-height: 1.2; font-weight: 800; }
+.verbinding { font-size: 0.95rem; color: var(--on); font-weight: 700; white-space: nowrap; }
+.verbinding::before { content: "● "; }
+.verbinding.fout { color: var(--warn); white-space: normal; text-align: right; }
+
+/* Kaarten onder elkaar, over de volle breedte */
+.kaarten { display: flex; flex-direction: column; gap: 14px; }
+.kaart {
+  width: 100%;
+  background: var(--kaart);
+  border: 1px solid var(--lijn);
+  border-radius: 16px;
+  padding: 16px 16px 6px;
+}
+.kaart h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* Waarden: label links, grote waarde rechts, scheidingslijn tussen de regels */
+.kaart dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
+.kaart dt,
+.kaart dd {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 10px 0;
+  border-top: 1px solid var(--lijn);
+}
+.kaart dt:first-of-type,
+.kaart dt:first-of-type + dd { border-top: 0; }
+.kaart dt { color: var(--muted); font-size: 1.1rem; padding-right: 12px; }
+.kaart dd {
+  justify-content: flex-end;
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 800;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.kaart dd.aan { color: var(--on); }
+.kaart dd.alarm { color: var(--warn); }
+
+/* Schakelaar hoog/laag: label boven, twee grote knoppen over de volle breedte */
+.schakelaar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--lijn);
+}
+.schak-label { font-weight: 800; font-size: 1.15rem; }
+.segment { display: flex; width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--lijn); }
+.segment button {
+  flex: 1 1 0;
+  font: inherit;
+  font-size: 1.3rem;
+  font-weight: 800;
+  min-height: 60px;
+  padding: 10px;
+  border: 0;
+  background: var(--knop);
+  color: var(--fg);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.segment button + button { border-left: 1px solid var(--lijn); }
+.segment button.actief { background: var(--on); color: var(--on-fg); }
+.segment button:disabled { cursor: default; }
+.segment button:disabled:not(.actief) { opacity: 0.6; }
+.segment button:focus-visible { outline: 3px solid var(--fg); outline-offset: -3px; }
+.melding { min-height: 1.3em; margin: 8px 0 8px; font-size: 1rem; color: var(--muted); }
+.melding.fout { color: var(--warn); font-weight: 600; }
+
+/* Beheer */
+.herstart {
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 800;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 8px;
+  padding: 10px 16px;
+  border: 2px solid var(--warn);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--warn);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.herstart:disabled { opacity: 0.6; cursor: default; }
+.uitleg { margin: 10px 0 12px; font-size: 1rem; color: var(--muted); }
+
+/* Logs */
+.logboek { margin-top: 14px; padding-bottom: 16px; }
+.log-kop { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.log-kop h2 { margin: 0; }
+.klein {
+  font: inherit;
+  font-size: 1rem;
+  min-height: 44px;
+  padding: 4px 16px;
+  border: 1px solid var(--lijn);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+.regels {
+  height: 50vh;
+  max-height: 420px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.regels:empty::before { content: "Wachten op nieuwe logregels…"; color: var(--muted); }
+.lv-E { color: var(--warn); }
+.lv-W { color: #a8650f; }
+.lv-D, .lv-V { color: var(--muted); }
+@media (prefers-color-scheme: dark) { .lv-W { color: #f0b429; } }
+
+/* Alle waarden */
+.alles { margin-top: 14px; padding-bottom: 16px; }
+.alles summary { cursor: pointer; font-weight: 800; font-size: 1.05rem; color: var(--muted); padding: 6px 0; }
+.alles[open] summary { margin-bottom: 6px; }
+.alles dt { font-size: 1rem; }
+.alles dd { font-size: 1.05rem; white-space: normal; }
+
+/* Grotere schermen: zelfde opbouw, gecentreerd en wat meer lucht */
+@media (min-width: 700px) {
+  :root { --gutter: 24px; }
+  #dulco { max-width: 680px; margin: 0 auto; }
+  .kaart { padding: 20px 22px 8px; }
+  .kop h1 { font-size: 1.6rem; }
+}

@@ -1,10 +1,24 @@
-# IJsberen-module – relais "Pompen hoog debiet"
+# IJsberen-module – pompen: relais "Pompen hoog debiet", debietmeter en statusingangen
 #
-# Eén relais op een ESP32, te bedienen via een eigen webpagina op het IP-adres van de
-# module (http://mod-pompen.local): alleen een aan/af-knop en de status.
-# Ook zichtbaar in Home Assistant (native API).
+# ESP32 met één relais (hoog/laag debiet), een analoge debietmeter en vijf digitale ingangen
+# (pomp 1/2 draait, storing 1/2, waterniveau). Eigen webpagina op http://mod-pompen.local met
+# de knop en een live overzicht. Ook zichtbaar in Home Assistant (native API).
 #
-# Gebruikt dezelfde geheimen als mod-dulcopool (Wi-Fi, web- en API-sleutels): secrets.yaml in
+# Pinnen en draadkleuren (zelfde pinnen als de oude Arduino-sketch Websocket_ESP32_Pavame_V2.ino):
+#   GPIO2   groen   uitgang  relais hoog debiet + ingebouwde blauwe LED (sketch: GPIO23)
+#   GPIO32  blauw   analoog  debietmeter, 0–3,1 V (actieve loop() van de sketch las ook GPIO32)
+#   GPIO21  oranje  ingang   pomp 1 draait   (POMP1_PIN)
+#   GPIO19  geel    ingang   pomp 2 draait   (POMP2_PIN)
+#   GPIO5   paars   ingang   storing 1       (FOUT1_PIN; was in de oude kast verkeerd bedraad)
+#   GPIO15  grijs   ingang   storing 2       (FOUT2_PIN)
+#   GPIO4   blauw   ingang   waterniveau     (WATERNIVEAU_PIN)
+# Let op: debietmeter én waterniveau zijn allebei blauw; markeer één van de twee.
+# De ingangen zijn potentiaalvrije contacten naar GND (interne pull-up, actief laag), net als in
+# de sketch: contact dicht = aan.
+#
+# Stuurt alle waarden ook door naar mod-dulcopool (packet_transport over UDP, zie onderaan).
+#
+# Gebruikt dezelfde geheimen als mod-dulcopool (Wi-Fi, web-, API- en linksleutel): secrets.yaml in
 # deze map is een link naar ../secrets.yaml. Dit bestand bevat zelf geen geheimen en mag in git.
 #
 # Vanop de Mac (in deze map):
@@ -19,15 +33,37 @@ substitutions:
   device_name: mod-pompen
   relais_naam: "Pompen hoog debiet"
 
-  # GPIO2 stuurt ook de ingebouwde blauwe LED van het ESP32-devboard aan: LED aan = relais aan
-  # (bij relais_inverted: "false"). GPIO2 is laag tijdens het opstarten, dus het relais
-  # klikt niet kort aan bij een herstart.
+  # GPIO2 stuurt ook de ingebouwde blauwe LED van het ESP32-devboard aan: LED aan = pin hoog
+  # (= relais aan bij relais_inverted: "false"). GPIO2 is laag tijdens het opstarten.
   # Let op: GPIO2 is een strapping-pin. Lukt flashen via USB niet met het relais aangesloten,
-  # koppel IN dan even los (flashen via Wi-Fi werkt altijd). Zonder LED-feedback: GPIO26.
+  # koppel IN dan even los (flashen via Wi-Fi werkt altijd).
   relais_pin: GPIO2
   # De meeste goedkope relaismodules (met optocoupler, "low level trigger") schakelen
   # in bij een LAAG signaal: zet dan op "true". Module met "high level trigger": "false".
   relais_inverted: "false"
+
+  # Digitale ingangen (pull-up, contact naar GND). "true" = contact dicht telt als aan, zoals
+  # in de sketch (active LOW). GPIO5 en GPIO15 zijn strapping-pinnen: een gesloten contact
+  # tijdens het opstarten is onschuldig (GPIO15 laag zet alleen de bootlog uit).
+  pomp1_pin: GPIO21
+  pomp2_pin: GPIO19
+  fout1_pin: GPIO5
+  fout2_pin: GPIO15
+  waterniveau_pin: GPIO4
+  ingangen_inverted: "true"
+
+  # Debietmeter op een ADC1-pin (ADC2 werkt niet samen met Wi-Fi). Meetbereik 0–3,1 V: een
+  # sensor met 0–10 V of 4–20 mA kan NIET rechtstreeks op de pin (spanningsdeler of
+  # shuntweerstand nodig, max. 3,3 V).
+  debiet_pin: GPIO32
+  # Omrekening spanning → debiet (lineair door twee punten: debiet_v_min = 0 m³/h en
+  # debiet_v_max = debiet_max). Geijkt op 15/12/2026: gemiddeld 1,90 V bij een afgelezen debiet
+  # van 165 m³/h, met 0 V = 0 m³/h als aanname (één ijkpunt). Geeft de meter bij stilstand
+  # geen 0 V (bv. 4–20 mA), meet dan ook een tweede punt en pas debiet_v_min aan.
+  debiet_v_min: "0.0"
+  debiet_v_max: "1.90"
+  debiet_max: "165.0"
+  debiet_eenheid: "m³/h"
 
 esphome:
   name: ${device_name}
@@ -85,6 +121,43 @@ web_server:
     username: admin
     password: !secret web_password
 
+# Alle waarden doorsturen naar mod-dulcopool: versleutelde UDP-broadcast op het lokale netwerk
+# (poort 18511), bij elke wijziging en minstens elke 15 s. Beide modules moeten op hetzelfde
+# Wi-Fi-netwerk zitten. Sleutel: pompen_link_key in secrets.yaml (zelfde op beide modules).
+udp:
+
+packet_transport:
+  - platform: udp
+    encryption:
+      key: !secret pompen_link_key
+    rolling_code_enable: true   # oude pakketten opnieuw afspelen werkt niet
+    sensors:
+      - debiet
+      - debiet_spanning
+    binary_sensors:
+      - hoog_debiet
+      - pomp_1
+      - pomp_2
+      - storing_1
+      - storing_2
+      - waterniveau
+    # Opdrachten van de schakelaar "Pompen: hoog debiet" op mod-dulcopool
+    providers:
+      - name: mod-dulcopool
+        encryption:
+          key: !secret pompen_link_key
+
+globals:
+  # Volgnummer van de laatst uitgevoerde opdracht van mod-dulcopool
+  - id: opdracht_laatste
+    type: float
+    initial_value: "0"
+  # Pas na de eerste ontvangen opdracht scherp: een opdracht die er al was vóór het opstarten
+  # wordt nooit uitgevoerd (na stroomuitval blijft het relais dus uit).
+  - id: opdracht_klaar
+    type: bool
+    initial_value: "false"
+
 switch:
   - platform: gpio
     id: relais
@@ -96,3 +169,96 @@ switch:
       ignore_strapping_warning: true
     # Na stroomuitval of herstart altijd UIT: de pompen starten nooit vanzelf.
     restore_mode: ALWAYS_OFF
+
+binary_sensor:
+  # Alle ingangen: interne pull-up, contact naar GND, 100 ms ontdenderen.
+  # Toestand van het relais als binaire sensor, alleen om door te sturen naar mod-dulcopool
+  # (packet_transport kan geen switches versturen).
+  - platform: template
+    id: hoog_debiet
+    internal: true
+    lambda: return id(relais).state;
+
+  - platform: gpio
+    id: pomp_1
+    name: "Pomp 1"
+    device_class: running
+    pin: { number: "${pomp1_pin}", inverted: "${ingangen_inverted}", mode: { input: true, pullup: true } }
+    filters: [ delayed_on: 100ms, delayed_off: 100ms ]
+  - platform: gpio
+    id: pomp_2
+    name: "Pomp 2"
+    device_class: running
+    pin: { number: "${pomp2_pin}", inverted: "${ingangen_inverted}", mode: { input: true, pullup: true } }
+    filters: [ delayed_on: 100ms, delayed_off: 100ms ]
+  - platform: gpio
+    id: storing_1
+    name: "Storing 1"
+    device_class: problem
+    pin: { number: "${fout1_pin}", inverted: "${ingangen_inverted}", mode: { input: true, pullup: true },
+           ignore_strapping_warning: true }
+    filters: [ delayed_on: 100ms, delayed_off: 100ms ]
+  - platform: gpio
+    id: storing_2
+    name: "Storing 2"
+    device_class: problem
+    pin: { number: "${fout2_pin}", inverted: "${ingangen_inverted}", mode: { input: true, pullup: true },
+           ignore_strapping_warning: true }
+    filters: [ delayed_on: 100ms, delayed_off: 100ms ]
+  - platform: gpio
+    # Of "aan" hoog of laag water betekent, hangt af van de vlotter: aan = contact dicht.
+    id: waterniveau
+    name: "Waterniveau"
+    icon: mdi:waves
+    pin: { number: "${waterniveau_pin}", inverted: "${ingangen_inverted}", mode: { input: true, pullup: true } }
+    filters: [ delayed_on: 100ms, delayed_off: 100ms ]
+
+sensor:
+  - platform: adc
+    id: debiet_spanning
+    name: "Debiet spanning"
+    pin: ${debiet_pin}
+    attenuation: 12db   # bereik ca. 0,15–3,1 V
+    samples: 16         # gemiddelde van 16 metingen per update
+    update_interval: 2s
+    accuracy_decimals: 2
+    filters:
+      - sliding_window_moving_average:
+          window_size: 5
+          send_every: 1
+  - platform: copy
+    source_id: debiet_spanning
+    id: debiet
+    name: "Debiet"
+    icon: mdi:water-pump
+    unit_of_measurement: ${debiet_eenheid}
+    device_class: volume_flow_rate
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - calibrate_linear:
+          - ${debiet_v_min} -> 0.0
+          - ${debiet_v_max} -> ${debiet_max}
+      - clamp:
+          min_value: 0
+
+  # Opdracht van mod-dulcopool: +n = hoog, −n = laag, n = nieuw volgnummer per druk op de knop.
+  # Alleen een nieuw volgnummer schakelt; het herhalen van dezelfde opdracht (elke 15 s) niet.
+  - platform: packet_transport
+    provider: mod-dulcopool
+    remote_id: pompen_opdracht
+    id: opdracht_van_dulcopool
+    internal: true
+    on_value:
+      - lambda: |-
+          if (std::isnan(x) || x == 0) return;
+          float n = std::fabs(x);
+          if (!id(opdracht_klaar)) {
+            id(opdracht_laatste) = n;
+            id(opdracht_klaar) = true;
+            return;
+          }
+          if (n == id(opdracht_laatste)) return;
+          id(opdracht_laatste) = n;
+          ESP_LOGI("pompen", "Opdracht van mod-dulcopool: %s", x > 0 ? "hoog" : "laag");
+          if (x > 0) id(relais).turn_on(); else id(relais).turn_off();

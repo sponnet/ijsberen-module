@@ -1,0 +1,207 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 960" width="1260" height="960" font-family="sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #f8fafc; }
+      .title { font-size: 22px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13px; fill: #475569; }
+      .board { fill: #1e293b; stroke: #0f172a; stroke-width: 2.5; }
+      .module { fill: #94a3b8; stroke: #475569; stroke-width: 1.5; }
+      .box { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .box-relay { fill: #065f46; stroke: #064e3b; stroke-width: 2.5; }
+      .box-flow { fill: #0369a1; stroke: #075985; stroke-width: 2.5; }
+      .box-title { font-size: 15px; font-weight: 700; fill: #ffffff; }
+      .box-sub { font-size: 11.5px; fill: #cbd5e1; }
+      .grp-title { font-size: 14px; font-weight: 700; fill: #0f172a; }
+      .grp-sub { font-size: 11.5px; fill: #64748b; }
+      .pin { fill: #475569; stroke: #0f172a; stroke-width: 1; }
+      .pin-used { fill: #fbbf24; stroke: #0f172a; stroke-width: 1.5; }
+      .pin-txt { font-size: 11px; fill: #64748b; }
+      .pin-txt-used { font-size: 11.5px; font-weight: 700; fill: #ffffff; }
+      .term { fill: #ffffff; stroke: #0f172a; stroke-width: 1.5; }
+      .term-txt { font-size: 11.5px; font-weight: 700; fill: #ffffff; }
+      .wire { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-label { font-size: 11.5px; font-weight: 700; fill: #334155; }
+      .lbl { font-size: 12.5px; font-weight: 600; fill: #0f172a; }
+      .lbl-sub { font-size: 11px; fill: #64748b; }
+      .net { font-size: 11.5px; font-weight: 700; }
+      .note-box { fill: #fffbeb; stroke: #f59e0b; stroke-width: 1.5; }
+      .note-title { font-size: 13px; font-weight: 700; fill: #b45309; }
+      .note-text { font-size: 12px; fill: #78350f; }
+    </style>
+  </defs>
+
+  <rect width="1260" height="960" class="bg"/>
+
+  <text x="40" y="42" class="title">Aansluitschema: mod-pompen – ESP32 DevKit V1 (ESP32-WROOM-32D)</text>
+  <text x="40" y="64" class="subtitle">Relais hoog debiet, analoge debietmeter en vijf statuscontacten · firmware esphome/mod-pompen/mod-pompen.yaml · relais op D2 (blauwe LED), overige pinnen zoals de oude sketch</text>
+
+  <!-- ================= ESP32 DevKit V1, 30 pinnen ================= -->
+  <rect x="440" y="140" width="200" height="560" rx="10" class="board"/>
+  <!-- antenne + module -->
+  <rect x="500" y="150" width="80" height="250" rx="3" class="module"/>
+  <path d="M510 160 h12 v18 h12 v-18 h12 v18 h12 v-18 h12" fill="none" stroke="#475569" stroke-width="2"/>
+  <line x1="500" y1="188" x2="580" y2="188" stroke="#475569" stroke-width="1.5"/>
+  <text x="540" y="260" text-anchor="middle" font-size="12" font-weight="700" fill="#1e293b">ESP32</text>
+  <text x="540" y="276" text-anchor="middle" font-size="11" fill="#1e293b">WROOM</text>
+  <text x="540" y="291" text-anchor="middle" font-size="11" fill="#1e293b">-32D</text>
+  <!-- knoppen en USB -->
+  <rect x="500" y="640" width="22" height="16" rx="3" fill="#cbd5e1"/>
+  <text x="511" y="672" text-anchor="middle" font-size="9" fill="#cbd5e1">EN</text>
+  <rect x="558" y="640" width="22" height="16" rx="3" fill="#cbd5e1"/>
+  <text x="569" y="672" text-anchor="middle" font-size="9" fill="#cbd5e1">BOOT</text>
+  <rect x="510" y="690" width="60" height="26" rx="4" fill="#94a3b8" stroke="#475569" stroke-width="1.5"/>
+  <text x="540" y="707" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">USB</text>
+  <text x="540" y="430" text-anchor="middle" font-size="12" font-weight="700" fill="#e2e8f0">ESP32 DevKit V1</text>
+  <text x="540" y="446" text-anchor="middle" font-size="10.5" fill="#94a3b8">30 pinnen · 3,3 V-logica</text>
+
+  <!-- linker header: y = 190 + i*34 -->
+  <g>
+    <circle cx="440" cy="190" r="6" class="pin"/><text x="452" y="194" class="pin-txt">EN</text>
+    <circle cx="440" cy="224" r="6" class="pin"/><text x="452" y="228" class="pin-txt">VP</text>
+    <circle cx="440" cy="258" r="6" class="pin"/><text x="452" y="262" class="pin-txt">VN</text>
+    <circle cx="440" cy="292" r="6" class="pin"/><text x="452" y="296" class="pin-txt">D34</text>
+    <circle cx="440" cy="326" r="6" class="pin"/><text x="452" y="330" class="pin-txt">D35</text>
+    <circle cx="440" cy="394" r="6" class="pin"/><text x="452" y="398" class="pin-txt">D33</text>
+    <circle cx="440" cy="428" r="6" class="pin"/><text x="452" y="432" class="pin-txt">D25</text>
+    <circle cx="440" cy="462" r="6" class="pin"/><text x="452" y="466" class="pin-txt">D26</text>
+    <circle cx="440" cy="496" r="6" class="pin"/><text x="452" y="500" class="pin-txt">D27</text>
+    <circle cx="440" cy="530" r="6" class="pin"/><text x="452" y="534" class="pin-txt">D14</text>
+    <circle cx="440" cy="564" r="6" class="pin"/><text x="452" y="568" class="pin-txt">D12</text>
+    <circle cx="440" cy="598" r="6" class="pin"/><text x="452" y="602" class="pin-txt">D13</text>
+  </g>
+  <!-- rechter header -->
+  <g>
+    <circle cx="640" cy="224" r="6" class="pin"/><text x="628" y="228" text-anchor="end" class="pin-txt">D22</text>
+    <circle cx="640" cy="258" r="6" class="pin"/><text x="628" y="262" text-anchor="end" class="pin-txt">TX0</text>
+    <circle cx="640" cy="292" r="6" class="pin"/><text x="628" y="296" text-anchor="end" class="pin-txt">RX0</text>
+    <circle cx="640" cy="394" r="6" class="pin"/><text x="628" y="398" text-anchor="end" class="pin-txt">D18</text>
+    <circle cx="640" cy="462" r="6" class="pin"/><text x="628" y="466" text-anchor="end" class="pin-txt">TX2</text>
+    <circle cx="640" cy="496" r="6" class="pin"/><text x="628" y="500" text-anchor="end" class="pin-txt">RX2</text>
+    <circle cx="640" cy="190" r="6" class="pin"/><text x="628" y="194" text-anchor="end" class="pin-txt">D23</text>
+    <circle cx="640" cy="666" r="6" class="pin"/><text x="628" y="670" text-anchor="end" class="pin-txt">3V3</text>
+  </g>
+
+  <!-- kader statuscontacten (onder de draden) -->
+  <rect x="870" y="262" width="370" height="390" rx="10" class="box"/>
+  <text x="890" y="286" class="grp-title">Pompinstallatie · potentiaalvrije contacten</text>
+  <text x="890" y="302" class="grp-sub">contact dicht = aan · géén externe spanning op de draden</text>
+
+  <!-- ================= Draden ================= -->
+  <!-- groen: D2 → IN relais (net-label, kruist de andere draden niet) -->
+  <path d="M640 564 H700" class="wire" stroke="#16a34a"/>
+  <text x="706" y="568" class="net" fill="#15803d">groen → IN relais</text>
+  <path d="M836 150 H880" class="wire" stroke="#16a34a"/>
+  <text x="830" y="154" text-anchor="end" class="net" fill="#15803d">groen ← D2</text>
+
+  <!-- oranje: D21 → pomp 1 -->
+  <path d="M640 326 H900" class="wire" stroke="#f97316"/>
+  <text x="770" y="318" text-anchor="middle" class="wire-label">oranje</text>
+  <!-- geel: D19 → pomp 2 (donkere rand voor leesbaarheid) -->
+  <path d="M640 360 H900" class="wire" stroke="#a16207" stroke-width="6"/>
+  <path d="M640 360 H900" class="wire" stroke="#facc15"/>
+  <text x="770" y="352" text-anchor="middle" class="wire-label">geel</text>
+  <!-- paars: D5 → storing 1 -->
+  <path d="M640 428 H900" class="wire" stroke="#9333ea"/>
+  <text x="770" y="420" text-anchor="middle" class="wire-label">paars</text>
+  <!-- blauw (gemarkeerd): D4 → waterniveau -->
+  <path d="M640 530 H900" class="wire" stroke="#2563eb"/>
+  <path d="M640 530 H900" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-dasharray="6 10"/>
+  <text x="770" y="522" text-anchor="middle" class="wire-label">blauw (gemarkeerd)</text>
+  <!-- grijs: D15 → storing 2 -->
+  <path d="M640 598 H900" class="wire" stroke="#6b7280"/>
+  <text x="770" y="590" text-anchor="middle" class="wire-label">grijs</text>
+
+  <!-- GND van de contacten → GND rechts -->
+  <path d="M990 326 V632 H640" class="wire" stroke="#0f172a" stroke-width="3"/>
+  <text x="770" y="624" text-anchor="middle" class="wire-label">GND (zwart)</text>
+
+  <!-- blauw: debietmeter → D32 -->
+  <path d="M240 360 H440" class="wire" stroke="#2563eb"/>
+  <text x="252" y="352" class="wire-label">blauw</text>
+  <!-- GND debietmeter → GND links -->
+  <path d="M240 410 H270 V632 H440" class="wire" stroke="#0f172a" stroke-width="3"/>
+  <text x="355" y="624" text-anchor="middle" class="wire-label">GND (zwart)</text>
+
+  <!-- 5 V net-label vanaf VIN -->
+  <path d="M440 666 H380" class="wire" stroke="#dc2626" stroke-width="3"/>
+  <text x="374" y="670" text-anchor="end" class="net" fill="#dc2626">5V → VCC relais</text>
+
+  <!-- gebruikte pinnen bovenop de draden -->
+  <g>
+    <circle cx="640" cy="564" r="7" class="pin-used"/><text x="626" y="568" text-anchor="end" class="pin-txt-used">D2</text>
+    <circle cx="640" cy="326" r="7" class="pin-used"/><text x="626" y="330" text-anchor="end" class="pin-txt-used">D21</text>
+    <circle cx="640" cy="360" r="7" class="pin-used"/><text x="626" y="364" text-anchor="end" class="pin-txt-used">D19</text>
+    <circle cx="640" cy="428" r="7" class="pin-used"/><text x="626" y="432" text-anchor="end" class="pin-txt-used">D5</text>
+    <circle cx="640" cy="530" r="7" class="pin-used"/><text x="626" y="534" text-anchor="end" class="pin-txt-used">D4</text>
+    <circle cx="640" cy="598" r="7" class="pin-used"/><text x="626" y="602" text-anchor="end" class="pin-txt-used">D15</text>
+    <circle cx="640" cy="632" r="7" class="pin-used"/><text x="626" y="636" text-anchor="end" class="pin-txt-used">GND</text>
+    <circle cx="440" cy="360" r="7" class="pin-used"/><text x="454" y="364" class="pin-txt-used">D32</text>
+    <circle cx="440" cy="632" r="7" class="pin-used"/><text x="454" y="636" class="pin-txt-used">GND</text>
+    <circle cx="440" cy="666" r="7" class="pin-used"/><text x="454" y="670" class="pin-txt-used">VIN</text>
+  </g>
+
+  <!-- ================= Relaismodule ================= -->
+  <rect x="880" y="104" width="220" height="136" rx="12" class="box-relay"/>
+  <text x="990" y="128" text-anchor="middle" class="box-title">Relaismodule</text>
+  <text x="990" y="144" text-anchor="middle" class="box-sub">1 kanaal · hoog debiet</text>
+  <circle cx="880" cy="150" r="6" class="term"/><text x="892" y="166" class="term-txt">IN</text>
+  <circle cx="880" cy="190" r="6" class="term"/><text x="892" y="194" class="term-txt">VCC</text>
+  <circle cx="880" cy="222" r="6" class="term"/><text x="892" y="226" class="term-txt">GND</text>
+  <path d="M874 190 H836" class="wire" stroke="#dc2626" stroke-width="3"/>
+  <text x="830" y="194" text-anchor="end" class="net" fill="#dc2626">5V (VIN)</text>
+  <path d="M874 222 H836" class="wire" stroke="#0f172a" stroke-width="3"/>
+  <text x="830" y="226" text-anchor="end" class="net" fill="#0f172a">GND</text>
+  <circle cx="1100" cy="160" r="6" class="term"/><text x="1088" y="164" text-anchor="end" class="term-txt">COM</text>
+  <circle cx="1100" cy="196" r="6" class="term"/><text x="1088" y="200" text-anchor="end" class="term-txt">NO</text>
+  <text x="1114" y="174" class="lbl">→ pompsturing</text>
+  <text x="1114" y="190" class="lbl">hoog debiet</text>
+  <text x="1114" y="206" class="lbl-sub">230 V: elektricien</text>
+
+  <!-- ================= Statuscontacten ================= -->
+  <!-- contact-symbolen: klem bij x=900, hefboom, klem bij x=950, naar GND-rail x=990 -->
+  <g stroke="#0f172a" stroke-width="2.5" fill="none" stroke-linecap="round">
+    <path d="M900 326 L944 312 M950 326 H990"/>
+    <path d="M900 360 L944 346 M950 360 H990"/>
+    <path d="M900 428 L944 414 M950 428 H990"/>
+    <path d="M900 530 L944 516 M950 530 H990"/>
+    <path d="M900 598 L944 584 M950 598 H990"/>
+  </g>
+  <g>
+    <circle cx="900" cy="326" r="4" class="term"/><circle cx="950" cy="326" r="4" class="term"/>
+    <circle cx="900" cy="360" r="4" class="term"/><circle cx="950" cy="360" r="4" class="term"/>
+    <circle cx="900" cy="428" r="4" class="term"/><circle cx="950" cy="428" r="4" class="term"/>
+    <circle cx="900" cy="530" r="4" class="term"/><circle cx="950" cy="530" r="4" class="term"/>
+    <circle cx="900" cy="598" r="4" class="term"/><circle cx="950" cy="598" r="4" class="term"/>
+    <circle cx="990" cy="632" r="4" fill="#0f172a"/>
+  </g>
+  <text x="1006" y="330" class="lbl">Pomp 1 draait</text>
+  <text x="1006" y="364" class="lbl">Pomp 2 draait</text>
+  <text x="1006" y="432" class="lbl">Storing 1</text>
+  <text x="1006" y="446" class="lbl-sub">was oud niet op D5 bedraad</text>
+  <text x="1006" y="534" class="lbl">Waterniveau (vlotter)</text>
+  <text x="1006" y="602" class="lbl">Storing 2</text>
+  <text x="1006" y="636" class="lbl-sub">gemeenschappelijke GND</text>
+
+  <!-- ================= Debietmeter ================= -->
+  <rect x="40" y="300" width="200" height="150" rx="12" class="box-flow"/>
+  <text x="140" y="326" text-anchor="middle" class="box-title">Debietmeter</text>
+  <text x="140" y="343" text-anchor="middle" class="box-sub">analoge uitgang</text>
+  <text x="140" y="436" text-anchor="middle" class="box-sub">eigen voeding (zie datasheet)</text>
+  <circle cx="240" cy="360" r="6" class="term"/><text x="228" y="364" text-anchor="end" class="term-txt">OUT</text>
+  <circle cx="240" cy="410" r="6" class="term"/><text x="228" y="414" text-anchor="end" class="term-txt">GND</text>
+  <!-- optionele deler/omvormer, in de lijn -->
+  <rect x="300" y="338" width="116" height="44" rx="6" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="358" y="356" text-anchor="middle" font-size="11" font-weight="700" fill="#1e40af">deler / omvormer*</text>
+  <text x="358" y="372" text-anchor="middle" font-size="10.5" fill="#64748b">max. 3,3 V op D32</text>
+
+  <!-- ================= Opmerkingen ================= -->
+  <rect x="40" y="740" width="1200" height="196" rx="8" class="note-box"/>
+  <text x="60" y="766" class="note-title">Let op</text>
+  <text x="60" y="790" class="note-text">• Twee blauwe draden: debietmeter (D32) en waterniveau (D4). Markeer de draad van het waterniveau (tape of label), hier wit gestreept.</text>
+  <text x="60" y="812" class="note-text">• * Debietmeter: D32 meet 0–3,1 V. Een sensor met 0–10 V heeft een spanningsdeler nodig, een 4–20 mA-sensor een shuntweerstand (bv. 150 Ω → 0,6–3,0 V).</text>
+  <text x="60" y="828" class="note-text">   Gaat de uitgang niet boven 3,3 V, dan rechtstreeks aansluiten. Omrekening naar m³/h: debiet_v_min / debiet_v_max / debiet_max bovenaan de YAML.</text>
+  <text x="60" y="850" class="note-text">• Statuscontacten: enkel potentiaalvrije (droge) contacten tussen de pin en GND. De ESP gebruikt zijn interne pull-up; nooit 24 V of 230 V op deze draden.</text>
+  <text x="60" y="872" class="note-text">• D2, D5 en D15 zijn strapping-pinnen. D2 stuurt ook de blauwe LED (LED aan = relais aan); lukt flashen via USB niet, koppel de groene draad even los.</text>
+  <text x="60" y="894" class="note-text">• Relais: VCC aan 5 V (VIN, als de ESP via USB of 5 V gevoed wordt). Wordt er 230 V geschakeld, laat dat aansluiten door een elektricien.</text>
+  <text x="60" y="916" class="note-text">• Pinlabels zoals op de DOIT ESP32 DevKit V1 met 30 pinnen (D23 = GPIO23 …). Heeft jouw bord 38 pinnen, ga dan op het opschrift af, niet op de positie.</text>
+</svg>
