@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Historiek watertemperatuur – IJsberen Boom</title>
+<meta name="description" content="Evolutie van de watertemperatuur bij de IJsberen in Boom, de laatste 30 dagen.">
+<meta name="theme-color" content="#0b1d36">
+<!--
+  Historiek van de watertemperatuur: https://ijsberen-boom.netlify.app/historiek.html
+  Haalt /api/historiek op (netlify/functions/historiek.mjs: ThingSpeak, laatste 30 dagen, 15 min
+  gecachet) en tekent de grafiek zelf in SVG, zonder bibliotheek. Keuze 24 uur / 7 dagen (standaard) /
+  30 dagen gebeurt in de browser. Een gat van meer dan 65 minuten tussen twee metingen onderbreekt de lijn.
+  Trendlijn: lopende mediaan (pieken van één of enkele metingen vallen weg), daarna licht
+  uitgemiddeld. Venster 1,5 uur bij 24 uur, 4 uur bij 7 dagen, 6 uur bij 30 dagen.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b1d36; --kaart: #10274a; --lijn-grid: #24426d; --as: #3a5d8c;
+    --tekst: #ffffff; --zacht: #a8d8f5; --dof: #8fb0d0;
+    --reeks: #6cc3f5; --trend: #ffffff; --rood: #ff9b8f;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { background: var(--bg); }
+  body {
+    min-height: 100vh;
+    background: radial-gradient(120% 70% at 50% 0%, #1c3a66 0%, var(--bg) 60%) no-repeat, var(--bg);
+    color: var(--tekst);
+    font: 400 16px/1.5 Archivo, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 28px 16px 48px;
+  }
+  main { max-width: 1040px; margin: 0 auto; }
+  a { color: var(--zacht); }
+  .terug { display: inline-block; font-weight: 600; text-decoration: none; color: var(--dof); margin-bottom: 18px; }
+  .terug:hover { color: var(--tekst); }
+  h1 {
+    font-weight: 700; font-stretch: 90%; line-height: 1.1;
+    font-size: clamp(1.7rem, 4.6vw, 3rem); text-wrap: balance;
+  }
+  h1 span { color: var(--zacht); font-weight: 600; }
+  .sub { color: var(--dof); margin-top: 8px; max-width: 60ch; }
+
+  .keuze { display: inline-flex; gap: 2px; padding: 3px; margin: 24px 0 18px; border-radius: 10px; background: var(--kaart); border: 1px solid var(--lijn-grid); }
+  .keuze button {
+    font: 600 .95rem Archivo, system-ui, sans-serif; color: var(--dof); background: none;
+    border: 0; border-radius: 7px; padding: 8px 16px; cursor: pointer;
+  }
+  .keuze button:hover { color: var(--tekst); }
+  .keuze button[aria-pressed="true"] { background: #1f4475; color: var(--tekst); }
+  .keuze button:focus-visible { outline: 2px solid var(--zacht); outline-offset: 1px; }
+
+  .tegels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .tegel { background: var(--kaart); border: 1px solid var(--lijn-grid); border-radius: 12px; padding: 14px 16px; }
+  .tegel .lbl { color: var(--dof); font-size: .85rem; font-weight: 500; }
+  .tegel .w { font-weight: 700; font-stretch: 85%; font-size: clamp(1.6rem, 3.4vw, 2.3rem); line-height: 1.1; margin-top: 2px; }
+  .tegel .w small { font-size: .55em; font-weight: 600; color: var(--zacht); }
+  .tegel .wanneer { color: var(--dof); font-size: .8rem; margin-top: 2px; }
+  .tegel.hoofd .w { color: var(--tekst); }
+
+  .grafiek { position: relative; background: var(--kaart); border: 1px solid var(--lijn-grid); border-radius: 14px; padding: 18px 12px 8px 4px; }
+  .grafiek svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  .grafiek text { font: 500 12px Archivo, system-ui, sans-serif; fill: var(--dof); font-variant-numeric: tabular-nums; }
+  .legenda { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 0 8px 10px 44px; font-size: .85rem; color: var(--dof); }
+  .legenda span { display: inline-flex; align-items: center; gap: 8px; }
+  .legenda i { display: inline-block; width: 22px; border-top: 2px solid; border-radius: 2px; }
+  .legenda .m i { border-color: var(--reeks); opacity: .6; border-top-width: 1.5px; }
+  .legenda .t i { border-color: var(--trend); border-top-width: 3px; }
+  .grafiek .eindlabel { font-weight: 700; font-size: 13px; fill: var(--tekst); }
+  .tip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity .12s;
+    background: #071427; border: 1px solid var(--as); border-radius: 8px; padding: 8px 10px;
+    font-size: .85rem; line-height: 1.3; white-space: nowrap; box-shadow: 0 6px 20px #0008;
+  }
+  .tip b { font-size: 1.15rem; font-weight: 700; }
+  .tip .rij { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; }
+  .tip span { color: var(--dof); }
+  .leeg { padding: 60px 16px; text-align: center; color: var(--dof); }
+  .melding { color: var(--rood); }
+
+  .voet { color: var(--dof); font-size: .85rem; margin-top: 12px; }
+  details { margin-top: 24px; background: var(--kaart); border: 1px solid var(--lijn-grid); border-radius: 12px; }
+  summary { cursor: pointer; padding: 12px 16px; font-weight: 600; color: var(--zacht); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 16px; text-align: right; border-top: 1px solid var(--lijn-grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--dof); font-weight: 500; font-size: .85rem; }
+
+  @media (max-width: 700px) {
+    .tegels { grid-template-columns: repeat(2, 1fr); }
+    th, td { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <a class="terug" href="/">← Watertemperatuur nu</a>
+  <h1>Watertemperatuur <span>bij de IJsberen in Boom</span></h1>
+  <p class="sub" id="sub">De evolutie tot 30 dagen terug, gemeten elke 15 minuten.</p>
+
+  <div class="keuze" role="group" aria-label="Periode">
+    <button type="button" data-uren="24" aria-pressed="false">24 uur</button>
+    <button type="button" data-uren="168" aria-pressed="true">7 dagen</button>
+    <button type="button" data-uren="720" aria-pressed="false">30 dagen</button>
+  </div>
+
+  <div class="tegels" id="tegels"></div>
+
+  <div class="grafiek" id="grafiek">
+    <p class="leeg">Historiek ophalen…</p>
+  </div>
+  <p class="voet" id="voet"></p>
+
+  <details>
+    <summary>Per dag: laagste, hoogste en gemiddelde temperatuur</summary>
+    <table>
+      <thead><tr><th>Dag</th><th>Laagste</th><th>Hoogste</th><th>Gemiddeld</th><th>Metingen</th></tr></thead>
+      <tbody id="tabel"></tbody>
+    </table>
+  </details>
+</main>
+
+<script>
+(() => {
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const GAT_S = 65 * 60;  // meer dan 65 min zonder meting: lijn onderbreken
+  const grafiek = document.getElementById('grafiek');
+  const tegels = document.getElementById('tegels');
+  const voet = document.getElementById('voet');
+  const knoppen = [...document.querySelectorAll('.keuze button')];
+
+  const getal1 = new Intl.NumberFormat('nl-BE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const getal2 = new Intl.NumberFormat('nl-BE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const asGetal = new Intl.NumberFormat('nl-BE', { maximumFractionDigits: 2 });
+  const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  const DAGNAMEN = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+  const delenFmt = new Intl.DateTimeFormat('nl-BE', {
+    timeZone: 'Europe/Brussels', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
+  });
+  const WD = { zo: 0, ma: 1, di: 2, wo: 3, do: 4, vr: 5, za: 6 };
+  function delen(sec) {   // Belgische tijd van een unix-tijdstip, in stukken
+    const p = Object.fromEntries(delenFmt.formatToParts(new Date(sec * 1000)).map((x) => [x.type, x.value]));
+    return { j: +p.year, m: +p.month, d: +p.day, u: +p.hour, min: p.minute, wd: WD[p.weekday.replace('.', '').slice(0, 2)] };
+  }
+  const kortDatum = (p) => `${p.d} ${MAANDEN[p.m - 1]}`;
+  const tijd = (p) => `${String(p.u).padStart(2, '0')}:${p.min}`;
+  const volledig = (sec) => { const p = delen(sec); return `${DAGNAMEN[p.wd] ?? ''} ${kortDatum(p)} ${p.j} · ${tijd(p)}`.trim(); };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  let data = null;          // antwoord van /api/historiek
+  let uren = 168;           // gekozen periode: standaard 7 dagen
+  let zicht = [];           // punten in beeld
+  let schaal = null;        // { x, y, x0, x1, ... } voor hover
+
+  function el(naam, attrs = {}, ouder) {
+    const e = document.createElementNS(SVGNS, naam);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (ouder) ouder.appendChild(e);
+    return e;
+  }
+
+  // Trendlijn die pieken negeert: per meting de mediaan van de metingen binnen ±half seconden
+  // (niet over een gat heen), daarna een gemiddelde over ±half/2 om de trapjes glad te maken.
+  // Het venster blijft symmetrisch: aan het begin en einde van een stuk krimpt het (tot minstens
+  // ±30 min), zodat de trend de laatste metingen volgt in plaats van achter te lopen.
+  const HALF_VENSTER = { 24: 45 * 60, 168: 2 * 3600, 720: 3 * 3600 };
+  const MIN_HALF = 30 * 60;
+  const trendCache = {};
+  function trendlijn(punten, half) {
+    const n = punten.length, stuk = [], begin = [], einde = [];
+    punten.forEach((p, i) => stuk.push(i && p[0] - punten[i - 1][0] > GAT_S ? stuk[i - 1] + 1 : (stuk[i - 1] ?? 0)));
+    for (let i = 0; i < n; i++) begin[i] = i && stuk[i] === stuk[i - 1] ? begin[i - 1] : punten[i][0];
+    for (let i = n - 1; i >= 0; i--) einde[i] = i < n - 1 && stuk[i] === stuk[i + 1] ? einde[i + 1] : punten[i][0];
+    const venster = (i, h, f) => {
+      const t = punten[i][0], w = [];
+      h = Math.max(MIN_HALF, Math.min(h, t - begin[i], einde[i] - t));
+      for (let j = i; j >= 0 && stuk[j] === stuk[i] && t - punten[j][0] <= h; j--) w.push(f(j));
+      for (let j = i + 1; j < n && stuk[j] === stuk[i] && punten[j][0] - t <= h; j++) w.push(f(j));
+      return w;
+    };
+    const med = punten.map((_, i) => {
+      const w = venster(i, half, (j) => punten[j][1]).sort((a, b) => a - b);
+      const k = w.length >> 1;
+      return w.length % 2 ? w[k] : (w[k - 1] + w[k]) / 2;
+    });
+    return punten.map((p, i) => {
+      const w = venster(i, half / 2, (j) => med[j]);
+      return [p[0], w.reduce((a, b) => a + b, 0) / w.length];
+    });
+  }
+  const urenTekst = (s) => `${asGetal.format(s / 3600)} uur`;
+
+  // Mooie stappen voor de temperatuuras: ±5 lijnen, op 0,1 / 0,2 / 0,25 / 0,5 / 1 / 2 / 5 °C.
+  function yAs(lo, hi) {
+    if (hi - lo < 0.3) { const m = (lo + hi) / 2; lo = m - 0.15; hi = m + 0.15; }
+    const stap = [0.1, 0.2, 0.25, 0.5, 1, 2, 5].find((s) => (hi - lo) / s <= 5) ?? 10;
+    const a = Math.floor(lo / stap) * stap, b = Math.ceil(hi / stap) * stap;
+    const ticks = [];
+    for (let v = a; v <= b + stap / 2; v += stap) ticks.push(Math.round(v * 100) / 100);
+    return { a, b, ticks, stap };
+  }
+
+  // Tijdas: per 3/6/12 uur bij een korte periode, anders per 1/2/7 dagen (Belgische middernacht).
+  function xAs(x0, x1, breedte) {
+    const ticks = [];
+    const span = (x1 - x0) / 3600;
+    const ruimte = breedte / 50;     // zoveel labels passen er ongeveer
+    let start = Math.ceil(x0 / 3600) * 3600;
+    if (span <= 48) {
+      const stap = [1, 2, 3, 6, 12, 24].find((s) => span / s <= ruimte) ?? 24;
+      for (let t = start; t <= x1; t += 3600) {
+        const p = delen(t);
+        if (p.u % stap === 0) ticks.push({ t, label: p.u === 0 ? kortDatum(p) : tijd(p), sterk: p.u === 0 });
+      }
+    } else {
+      const dagen = span / 24;
+      const stap = [1, 2, 7].find((s) => dagen / s <= ruimte) ?? 14;
+      for (let t = start; t <= x1; t += 3600) {
+        const p = delen(t);
+        if (p.u !== 0) continue;
+        const ok = stap === 7 ? p.wd === 1 : stap === 1 || p.d % stap === 1;
+        if (ok) ticks.push({ t, label: kortDatum(p), sterk: false });
+      }
+    }
+    return ticks;
+  }
+
+  function teken() {
+    if (!data) return;
+    const nu = Date.parse(data.tot) / 1000;
+    const vanaf = nu - uren * 3600;
+    let k = data.punten.findIndex(([t]) => t >= vanaf);
+    if (k < 0) k = data.punten.length;
+    zicht = data.punten.slice(k);
+    trendCache[uren] ??= trendlijn(data.punten, HALF_VENSTER[uren]);
+    const trend = trendCache[uren].slice(k);
+    grafiek.innerHTML = '';
+    toonTegels(trend);
+    if (!zicht.length) {
+      grafiek.innerHTML = '<p class="leeg">Geen metingen in deze periode.</p>';
+      schaal = null;
+      return;
+    }
+
+    const W = Math.max(320, grafiek.clientWidth - 16);
+    const H = W < 560 ? 280 : 380;
+    const m = { l: 44, r: W < 560 ? 54 : 66, t: 12, b: 30 };
+    const x0 = Math.max(vanaf, zicht[0][0]), x1 = nu;
+    const temps = zicht.map((p) => p[1]);
+    const ya = yAs(Math.min(...temps), Math.max(...temps));
+    const X = (t) => m.l + ((t - x0) / Math.max(1, x1 - x0)) * (W - m.l - m.r);
+    const Y = (v) => m.t + (1 - (v - ya.a) / (ya.b - ya.a)) * (H - m.t - m.b);
+    schaal = { X, Y, W, H, m, x0, x1 };
+
+    grafiek.insertAdjacentHTML('beforeend', `<div class="legenda" aria-hidden="true">
+      <span class="m"><i></i>Metingen, elke 15 minuten</span>
+      <span class="t"><i></i>Trend (lopende mediaan over ${urenTekst(2 * HALF_VENSTER[uren])}, zonder pieken)</span></div>`);
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img',
+      'aria-label': `Lijngrafiek van de watertemperatuur, ${knoppen.find((k) => +k.dataset.uren === uren).textContent}. Laagste ${getal1.format(Math.min(...temps))} °C, hoogste ${getal1.format(Math.max(...temps))} °C, trend nu ${getal1.format(trend.at(-1)[1])} °C.` });
+    const defs = el('defs', {}, svg);
+    const grad = el('linearGradient', { id: 'vlak', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    el('stop', { offset: '0%', 'stop-color': 'var(--reeks)', 'stop-opacity': .24 }, grad);
+    el('stop', { offset: '100%', 'stop-color': 'var(--reeks)', 'stop-opacity': 0 }, grad);
+
+    // Raster en assen
+    const raster = el('g', {}, svg);
+    for (const v of ya.ticks) {
+      el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: 'var(--lijn-grid)', 'stroke-width': 1 }, raster);
+      el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, raster).textContent = asGetal.format(v);
+    }
+    for (const tk of xAs(x0, x1, W - m.l - m.r)) {
+      const x = X(tk.t);
+      if (x < m.l + 14 || x > W - m.r - 10) continue;
+      el('line', { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 5, stroke: 'var(--as)', 'stroke-width': 1 }, raster);
+      if (tk.sterk) el('line', { x1: x, x2: x, y1: m.t, y2: H - m.b, stroke: 'var(--lijn-grid)', 'stroke-width': 1 }, raster);
+      el('text', { x, y: H - m.b + 19, 'text-anchor': 'middle' }, raster).textContent = tk.label;
+    }
+    el('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: 'var(--as)', 'stroke-width': 1 }, raster);
+
+    // Per aaneengesloten stuk: vlak onder de trend, dunne lijn van de metingen, trendlijn erboven
+    function stukken(reeks) {
+      const uit = [[]];
+      reeks.forEach((p, i) => {
+        if (i && p[0] - reeks[i - 1][0] > GAT_S) uit.push([]);
+        uit.at(-1).push(p);
+      });
+      return uit;
+    }
+    const pad = (s) => s.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join('') + (s.length > 1 ? '' : 'h0.01');
+    const basis = H - m.b;
+    for (const s of stukken(trend)) {
+      if (s.length > 1) el('path', { d: `${pad(s)}L${X(s.at(-1)[0]).toFixed(1)},${basis}L${X(s[0][0]).toFixed(1)},${basis}Z`, fill: 'url(#vlak)' }, svg);
+    }
+    for (const s of stukken(zicht)) {
+      el('path', { d: pad(s), fill: 'none', stroke: 'var(--reeks)', 'stroke-opacity': .6, 'stroke-width': s.length > 1 ? 1.5 : 4,
+        'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    }
+    for (const s of stukken(trend)) {
+      el('path', { d: pad(s), fill: 'none', stroke: 'var(--trend)', 'stroke-width': s.length > 1 ? 2.5 : 5,
+        'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    }
+
+    // Einde van de trendlijn: punt met ring en waarde
+    const [lt, lv] = trend.at(-1);
+    el('circle', { cx: X(lt), cy: Y(lv), r: 5, fill: 'var(--trend)', stroke: 'var(--kaart)', 'stroke-width': 2 }, svg);
+    el('text', { x: X(lt) + 10, y: Y(lv) + 4, class: 'eindlabel' }, svg).textContent = `${getal1.format(lv)}°`;
+
+    // Hoverlaag
+    const kruis = el('line', { y1: m.t, y2: H - m.b, stroke: 'var(--zacht)', 'stroke-width': 1, opacity: 0 }, svg);
+    const punt = el('circle', { r: 4.5, fill: 'var(--reeks)', stroke: 'var(--kaart)', 'stroke-width': 2, opacity: 0 }, svg);
+    const tpunt = el('circle', { r: 5, fill: 'var(--trend)', stroke: 'var(--kaart)', 'stroke-width': 2, opacity: 0 }, svg);
+    const vang = el('rect', { x: m.l, y: 0, width: W - m.l - m.r + 10, height: H, fill: 'transparent' }, svg);
+    grafiek.appendChild(svg);
+    const tip = document.createElement('div');
+    tip.className = 'tip';
+    grafiek.appendChild(tip);
+
+    function wijs(ev) {
+      const r = svg.getBoundingClientRect();
+      const sx = ((ev.clientX - r.left) / r.width) * W;
+      const t = x0 + ((sx - m.l) / (W - m.l - m.r)) * (x1 - x0);
+      let lo = 0, hi = zicht.length - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; zicht[mid][0] < t ? (lo = mid) : (hi = mid); }
+      const i = Math.abs(zicht[lo][0] - t) < Math.abs(zicht[hi][0] - t) ? lo : hi;
+      const [pt, pv] = zicht[i], tv = trend[i][1];
+      const px = X(pt), py = Math.min(Y(pv), Y(tv));
+      kruis.setAttribute('x1', px); kruis.setAttribute('x2', px); kruis.setAttribute('opacity', .5);
+      punt.setAttribute('cx', px); punt.setAttribute('cy', Y(pv)); punt.setAttribute('opacity', 1);
+      tpunt.setAttribute('cx', px); tpunt.setAttribute('cy', Y(tv)); tpunt.setAttribute('opacity', 1);
+      tip.innerHTML = `<div class="rij"><b>${getal2.format(pv)} °C</b><span>gemeten</span></div>` +
+        `<div class="rij"><b>${getal2.format(tv)} °C</b><span>trend</span></div><span>${esc(volledig(pt))}</span>`;
+      const schaalF = r.width / W;
+      const g = grafiek.getBoundingClientRect();
+      const gx = r.left - g.left + px * schaalF, gy = r.top - g.top + py * schaalF;
+      const tb = tip.offsetWidth;
+      const links = gx + 14 + tb > grafiek.clientWidth ? gx - 14 - tb : gx + 14;
+      tip.style.left = `${Math.max(4, links)}px`;
+      tip.style.top = `${Math.max(4, gy - 82)}px`;
+      tip.style.opacity = 1;
+    }
+    function weg() { for (const e of [kruis, punt, tpunt]) e.setAttribute('opacity', 0); tip.style.opacity = 0; }
+    vang.addEventListener('pointermove', wijs);
+    vang.addEventListener('pointerdown', wijs);
+    vang.addEventListener('pointerleave', weg);
+  }
+
+  function tegel(lbl, v, wanneer, hoofd) {
+    return `<div class="tegel${hoofd ? ' hoofd' : ''}"><div class="lbl">${lbl}</div>` +
+      `<div class="w">${v == null ? '–' : `${getal1.format(v)}<small> °C</small>`}</div>` +
+      `<div class="wanneer">${wanneer ? esc(wanneer) : '&nbsp;'}</div></div>`;
+  }
+  // Laagste, hoogste en gemiddelde volgen de trendlijn, zodat losse pieken niet meetellen.
+  // De eerste tegel blijft de echte laatste meting.
+  function toonTegels(trend) {
+    if (!zicht.length) { tegels.innerHTML = ''; return; }
+    let lo = trend[0], hi = trend[0], som = 0;
+    for (const p of trend) { if (p[1] < lo[1]) lo = p; if (p[1] > hi[1]) hi = p; som += p[1]; }
+    const laatste = zicht.at(-1);
+    tegels.innerHTML =
+      tegel('Laatste meting', laatste[1], volledig(laatste[0]), true) +
+      tegel('Laagste (trend)', lo[1], volledig(lo[0])) +
+      tegel('Hoogste (trend)', hi[1], volledig(hi[0])) +
+      tegel('Gemiddeld (trend)', som / trend.length, `over ${zicht.length} metingen`);
+  }
+
+  function toonTabel() {
+    const rijen = [...data.per_dag].reverse().map((d) => {
+      const [j, mm, dd] = d.dag.split('-').map(Number);
+      const wd = new Date(Date.UTC(j, mm - 1, dd)).getUTCDay();
+      return `<tr><td>${DAGNAMEN[wd]} ${dd} ${MAANDEN[mm - 1]}</td><td>${getal1.format(d.min)} °C</td>` +
+        `<td>${getal1.format(d.max)} °C</td><td>${getal1.format(d.gem)} °C</td><td>${d.n}</td></tr>`;
+    });
+    document.getElementById('tabel').innerHTML = rijen.join('') || '<tr><td colspan="5">Geen metingen.</td></tr>';
+  }
+
+  async function laad() {
+    try {
+      const res = await fetch('/api/historiek', { cache: 'no-cache' });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.punten) throw new Error(d?.details?.join('; ') || `HTTP ${res.status}`);
+      data = d;
+      for (const u in trendCache) delete trendCache[u];
+      const eerste = d.punten[0]?.[0];
+      voet.innerHTML = `Bron: ThingSpeak, een meting elke 15 minuten.` +
+        (eerste && eerste > Date.parse(d.van) / 1000 ? ` Metingen sinds ${esc(volledig(eerste).replace(/ · .*/, ''))}.` : '') +
+        ` Lijnonderbrekingen zijn periodes zonder metingen.`;
+      toonTabel();
+      teken();
+    } catch (e) {
+      if (!data) grafiek.innerHTML = `<p class="leeg melding">De historiek kan momenteel niet opgehaald worden (${esc(e.message || e)}).</p>`;
+    }
+  }
+
+  knoppen.forEach((k) => k.addEventListener('click', () => {
+    uren = +k.dataset.uren;
+    knoppen.forEach((b) => b.setAttribute('aria-pressed', String(b === k)));
+    teken();
+  }));
+  let wacht;
+  addEventListener('resize', () => { clearTimeout(wacht); wacht = setTimeout(teken, 120); });
+  document.fonts?.ready.then(teken);
+  laad();
+  setInterval(laad, 15 * 60 * 1000);
+})();
+</script>
+</body>
+</html>

@@ -8,3 +8,6 @@ docs/klemmen/
 # Systeem- en editorbestanden
 .DS_Store
 .claude/
+
+# Oude Arduino-schets met Wi-Fi-wachtwoorden in leesbare tekst: alleen lokaal
+esphome/Netwerk_YB_Pomp.ino

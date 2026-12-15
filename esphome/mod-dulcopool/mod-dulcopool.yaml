@@ -1,10 +1,13 @@
 # IJsberen-module – watertemperatuur uit de ProMinent DULCOPOOL Pro (Modbus RTU)
 # en elke 15 minuten naar ThingSpeak, Adafruit IO en Ubidots.
+# Toont ook de waarden van mod-pompen (debiet, pompen, storingen, waterniveau, hoog debiet),
+# die via het lokale netwerk binnenkomen; die gaan niet naar de cloud.
 #
 # Dit is de enige versie: dezelfde file werkt vanop de Mac en in de ESPHome Device Builder.
 # Geheimen staan in secrets.yaml (in deze map een link naar ../secrets.yaml): wifi_ssid,
 # wifi_password, wifi_ssid_2, wifi_password_2, fallback_ap_password, web_password,
-# api_encryption_key, adafruit_username, thingspeak_write_key, adafruit_aio_key, ubidots_token.
+# api_encryption_key, adafruit_username, thingspeak_write_key, adafruit_aio_key, ubidots_token,
+# pompen_link_key.
 #
 # Vanop de Mac (in deze map):
 #   esphome run mod-dulcopool.yaml --device /dev/cu.usbserial-XXXX   # via USB
@@ -23,14 +26,14 @@
 substitutions:
   device_name: mod-dulcopool
 
-  # Welke Modbus-waarde is de watertemperatuur? Kies na de test ter plaatse (README §8.3):
+  # Welke Modbus-waarde is de watertemperatuur? Kies na de test ter plaatse (zie README.md, Software):
   #   temp_ai3 = register 42009 (sensor op AI3, klemmen 9/10)
   #   temp_ai4 = register 42011 (sensor op AI4, klemmen 11/12)
   #   temp_e1  = register 41203 (meetwaarde van regelkanaal E1)
   temp_bron: temp_ai4   # bevestigd door de technieker: temperatuursensor op AI4 (klemmen 11/12)
 
   # Waterkwaliteit: alleen lokaal (webpagina en log), gaat NIET naar de cloud.
-  # Kies na de test ter plaatse welke ingang wat meet (README §8.4):
+  # Kies na de test ter plaatse welke ingang wat meet (zie README.md, Software):
   #   sensor_pi1 / sensor_pi2 = registers 42001 / 42003 (potentiometrisch: pH of redox)
   #   sensor_ai1 / sensor_ai2 = registers 42005 / 42007 (meestal chloor)
   ph_bron: sensor_pi1        # bevestigd door de technieker
@@ -94,9 +97,18 @@ api:
   # zodat de module ook zonder HA blijft meten en naar de cloud sturen.
   reboot_timeout: 0s
 
-# Lokale webpagina met live waarden, logs en knoppen: http://mod-dulcopool.local
+# Eigen startpagina: http://mod-dulcopool.local met de blokken Zwembad, Pompen (met de
+# schakelaar hoog/laag) en Beheer (herstarten), daaronder de live logs en ingeklapt alle andere
+# waarden. Versie 3 van de webserver zonder de standaardinterface van ESPHome (js_url leeg):
+# de module serveert alleen onze eigen CSS (/0.css) en JavaScript (/0.js), niets van internet.
+# In de ESPHome Device Builder: kopieer eerst de map dulcopool-ui/ naar /config/esphome/dulcopool-ui/.
 web_server:
   port: 80
+  version: 3
+  css_url: ""
+  js_url: ""
+  css_include: dulcopool-ui/dulcopool.css
+  js_include: dulcopool-ui/dulcopool.js
   # Geen firmware-upload via de webpagina (/update): die is niet versleuteld.
   ota: false
   auth:
@@ -108,6 +120,26 @@ http_request:
   useragent: esphome/ijsberen-dulcopool
   timeout: 10s
   # verify_ssl staat standaard aan: certificaten worden gecontroleerd met de ESP-IDF-bundel
+
+# Link met mod-pompen: versleutelde UDP-broadcast op het lokale netwerk (poort 18511). Beide
+# modules moeten op hetzelfde Wi-Fi-netwerk zitten. Ontvangt alle pompwaarden en stuurt de
+# opdrachten van de schakelaar "Pompen: hoog debiet". Komt er 60 s niets binnen, dan staat
+# "Pompen: verbinding" af en worden de pompwaarden onbekend (geen oude waarden blijven staan).
+udp:
+
+packet_transport:
+  - platform: udp
+    encryption:
+      key: !secret pompen_link_key
+    rolling_code_enable: true   # een opgenomen opdracht opnieuw afspelen werkt niet
+    sensors:
+      - pompen_opdracht
+    ping_pong_enable: true
+    ping_pong_recycle_time: 30s
+    providers:
+      - name: mod-pompen
+        encryption:
+          key: !secret pompen_link_key
 
 # RS-485 via de H28-module (automatische richting, geen DE/RE-pin)
 uart:
@@ -133,6 +165,11 @@ globals:
   - id: laatste_meting_ms
     type: uint32_t
     initial_value: "0"
+  # Laatste opdracht naar mod-pompen: +n = hoog, −n = laag, n = willekeurig getal per druk.
+  # NAN = sinds het opstarten nog geen opdracht gegeven (dan doet mod-pompen niets).
+  - id: pompen_opdracht_waarde
+    type: float
+    initial_value: "NAN"
 
 sensor:
   # Alle registers zijn holding registers (FC03); adres = register − 40001.
@@ -329,7 +366,85 @@ sensor:
   - platform: uptime
     name: "Uptime"
 
+  # Opdracht naar mod-pompen (zie script pompen_opdracht_sturen); intern, alleen voor de link
+  - platform: template
+    id: pompen_opdracht
+    internal: true
+    update_interval: never
+
+  # Van mod-pompen (via packet_transport)
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: debiet
+    internal: false   # wel tonen op de webpagina en in Home Assistant
+    id: pompen_debiet
+    name: "Pompen: debiet"
+    icon: mdi:water-pump
+    unit_of_measurement: "m³/h"
+    device_class: volume_flow_rate
+    state_class: measurement
+    accuracy_decimals: 1
+
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: debiet_spanning
+    internal: false   # wel tonen op de webpagina en in Home Assistant
+    id: pompen_debiet_spanning
+    name: "Pompen: debiet spanning"
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 2
+    entity_category: diagnostic
+
 binary_sensor:
+  # Van mod-pompen (via packet_transport)
+  - platform: packet_transport
+    type: status
+    provider: mod-pompen
+    name: "Pompen: verbinding"
+
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: hoog_debiet
+    id: pompen_hoog_debiet_stand
+    internal: true    # zichtbaar via de schakelaar "Pompen: hoog debiet" hieronder
+
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: pomp_1
+    internal: false   # wel tonen op de webpagina en in Home Assistant
+    name: "Pompen: pomp 1"
+    device_class: running
+
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: pomp_2
+    internal: false   # wel tonen op de webpagina en in Home Assistant
+    name: "Pompen: pomp 2"
+    device_class: running
+
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: storing_1
+    internal: false   # wel tonen op de webpagina en in Home Assistant
+    name: "Pompen: storing 1"
+    device_class: problem
+
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: storing_2
+    internal: false   # wel tonen op de webpagina en in Home Assistant
+    name: "Pompen: storing 2"
+    device_class: problem
+
+  - platform: packet_transport
+    provider: mod-pompen
+    remote_id: waterniveau
+    internal: false   # wel tonen op de webpagina en in Home Assistant
+    name: "Pompen: waterniveau"
+    icon: mdi:waves
+
   # Aan zolang er de laatste 2 minuten een geldige temperatuur binnenkwam.
   # Zonder deze controle zou na een Modbus-storing de oude waarde blijven doorgestuurd worden.
   - platform: template
@@ -339,6 +454,25 @@ binary_sensor:
       return id(laatste_meting_ms) != 0 && (millis() - id(laatste_meting_ms)) < 120000;
 
 switch:
+  # Relais "hoog debiet" op mod-pompen schakelen. De stand komt van mod-pompen zelf (wat het
+  # relais echt doet); de knop stuurt een opdracht via packet_transport (zie script hieronder).
+  # Onbekend zolang er geen verbinding met mod-pompen is.
+  - platform: template
+    id: pompen_hoog_debiet
+    name: "Pompen: hoog debiet"
+    icon: mdi:pump
+    lambda: |-
+      if (!id(pompen_hoog_debiet_stand).has_state()) return {};
+      return id(pompen_hoog_debiet_stand).state;
+    turn_on_action:
+      - script.execute:
+          id: pompen_opdracht_sturen
+          hoog: true
+    turn_off_action:
+      - script.execute:
+          id: pompen_opdracht_sturen
+          hoog: false
+
   # Verbindingstest: zolang de regelaar geen temperatuur geeft, stuurt de module elke
   # publicatie toch het Wi-Fi-signaal naar ThingSpeak (alleen field2).
   # Zet uit zodra de regelaar antwoordt.
@@ -364,6 +498,24 @@ interval:
       - script.execute: publiceer
 
 script:
+  # Nieuwe opdracht voor mod-pompen: elke druk krijgt een nieuw willekeurig volgnummer, zodat
+  # mod-pompen alleen op een nieuwe druk reageert en niet op het herhalen (elke 15 s) van een
+  # oude opdracht. Schakel je daarna op mod-pompen zelf, dan blijft dat zo.
+  - id: pompen_opdracht_sturen
+    mode: queued
+    parameters:
+      hoog: bool
+    then:
+      - lambda: |-
+          float vorige = std::fabs(id(pompen_opdracht_waarde));
+          float n;
+          do { n = (float) (random_uint32() % 1000000u + 1u); } while (n == vorige);
+          id(pompen_opdracht_waarde) = hoog ? n : -n;
+          ESP_LOGI("pompen", "Opdracht naar mod-pompen: %s", hoog ? "hoog" : "laag");
+      - sensor.template.publish:
+          id: pompen_opdracht
+          state: !lambda return id(pompen_opdracht_waarde);
+
   - id: publiceer
     mode: single
     then:

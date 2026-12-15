@@ -62,6 +62,23 @@ body > article { display: none; }
   -webkit-tap-highlight-color: transparent;
 }
 #knop.on { background: var(--on); color: var(--on-fg); }
+
+/* Overzicht van debiet en ingangen */
+#overzicht {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 8px 24px;
+  margin: 0;
+  padding: 16px 20px;
+  width: min(100%, 340px);
+  box-sizing: border-box;
+  border-top: 1px solid var(--off);
+  text-align: left;
+}
+#overzicht dt { color: var(--muted); }
+#overzicht dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+#overzicht dd.aan { color: var(--on); }
+#overzicht dd.alarm { color: var(--warn); }
 #knop:active:not(:disabled) { transform: scale(0.96); }
 #knop:disabled { opacity: 0.5; cursor: default; }
 #knop:focus-visible { outline: 3px solid var(--fg); outline-offset: 4px; }

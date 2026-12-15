@@ -8,7 +8,7 @@
 <!--
   Schermvullende watertemperatuur: https://ijsberen-boom.netlify.app
   Haalt /api/temperatuur op (Netlify-functie netlify/functions/temperatuur.mjs, 15 min gecachet)
-  en ververst elke 5 minuten.
+  en ververst elke 5 minuten. Onderaan staat een link naar /historiek.html (laatste 30 dagen).
   De getoonde tijd is het tijdstempel van het datapunt in de cloudfeed. Leeftijd van de meting:
     ≤ 45 min  → temperatuur in het wit
     ≤ 2 uur   → temperatuur grijs
@@ -43,12 +43,19 @@
   #meta { margin-top: 2vh; font-size: clamp(.9rem, 1.6vw, 1.6rem); color: var(--zacht); opacity: .8; min-height: 1.2em; }
   .oud #temp { opacity: .55; }
   .geen #temp { font-weight: 700; font-stretch: 90%; letter-spacing: 0; color: var(--zacht); }
+  #historiek {
+    position: fixed; left: 0; right: 0; bottom: 2.5vh; text-align: center;
+    font-size: clamp(.85rem, 1.3vw, 1.2rem); font-weight: 600; color: var(--zacht); opacity: .7;
+    text-decoration: none;
+  }
+  #historiek:hover, #historiek:focus-visible { opacity: 1; text-decoration: underline; }
 </style>
 </head>
 <body>
   <h1>Bij de IJsberen in Boom is het water momenteel</h1>
   <div id="temp" aria-live="polite">–</div>
   <p id="meta"></p>
+  <a id="historiek" href="/historiek.html">Bekijk de historiek van de laatste 30 dagen →</a>
 
 <script>
 (() => {
@@ -70,7 +77,8 @@
   function pasAan() {
     const h1 = document.querySelector('h1').offsetHeight;
     const meta = metaEl.offsetHeight;
-    const maxH = window.innerHeight * 0.92 - h1 - meta - window.innerHeight * 0.06;
+    const link = document.getElementById('historiek').offsetHeight * 2; // vaste link onderaan vrijhouden
+    const maxH = window.innerHeight * 0.92 - h1 - meta - link - window.innerHeight * 0.06;
     const maxB = window.innerWidth * 0.92;
     tempEl.style.fontSize = '100px';
     const r = tempEl.getBoundingClientRect();
