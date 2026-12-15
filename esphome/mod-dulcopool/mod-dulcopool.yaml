@@ -26,14 +26,14 @@
 substitutions:
   device_name: mod-dulcopool
 
-  # Welke Modbus-waarde is de watertemperatuur? Kies na de test ter plaatse (README §8.3):
+  # Welke Modbus-waarde is de watertemperatuur? Kies na de test ter plaatse (zie README.md, Software):
   #   temp_ai3 = register 42009 (sensor op AI3, klemmen 9/10)
   #   temp_ai4 = register 42011 (sensor op AI4, klemmen 11/12)
   #   temp_e1  = register 41203 (meetwaarde van regelkanaal E1)
   temp_bron: temp_ai4   # bevestigd door de technieker: temperatuursensor op AI4 (klemmen 11/12)
 
   # Waterkwaliteit: alleen lokaal (webpagina en log), gaat NIET naar de cloud.
-  # Kies na de test ter plaatse welke ingang wat meet (README §8.4):
+  # Kies na de test ter plaatse welke ingang wat meet (zie README.md, Software):
   #   sensor_pi1 / sensor_pi2 = registers 42001 / 42003 (potentiometrisch: pH of redox)
   #   sensor_ai1 / sensor_ai2 = registers 42005 / 42007 (meestal chloor)
   ph_bron: sensor_pi1        # bevestigd door de technieker

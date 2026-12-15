@@ -3,7 +3,7 @@
 # Test de H28-modules en de bedrading zonder de DULCOPOOL: twee ESP32's met elk een H28,
 # verbonden via A+/B−/GND. De zender (rs485-test-zender.yaml) vraagt elke 3 s registers op
 # en schrijft een teller naar deze ontvanger. Werkt alles, dan zie je in beide logs de waarden
-# van de andere kant. Bedrading en uitleg: README §9.6.3.
+# van de andere kant. Bedrading: ESP32 ↔ H28 zoals in mod-dulcopool, A+↔A+, B−↔B−, GND↔GND.
 #
 #   esphome run rs485-test-ontvanger.yaml --device /dev/cu.usbserial-XXXX
 #   logs: http://rs485-test-ontvanger.local  (admin / web_password)

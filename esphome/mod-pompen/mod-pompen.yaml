@@ -27,7 +27,7 @@
 #
 # In de ESPHome Device Builder (Home Assistant): kopieer eerst de map pompen-ui/ naar
 # /config/esphome/pompen-ui/ (bv. met de add-on Samba share), plak dan dit bestand bij het
-# apparaat mod-pompen → "Save" → "Install". Zie README §9.5.
+# apparaat mod-pompen → "Save" → "Install". Zie README.md in deze map.
 
 substitutions:
   device_name: mod-pompen
