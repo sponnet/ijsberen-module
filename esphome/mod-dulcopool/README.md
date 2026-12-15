@@ -21,7 +21,6 @@ startpagina voor het personeel en stuurt de watertemperatuur naar de website.
 | Wie | Hoe |
 |---|---|
 | Personeel | Webpagina op het Wi-Fi van de machinekamer, gebruiker `admin`, wachtwoord = `web_password` (zie [README](../../README.md)) |
-| Home Assistant | Native API (versleuteld met `api_encryption_key`), apparaat *DULCOPOOL modbus lezer*; daar ook de knop *Nu naar de cloud sturen* |
 | Iedereen | Temperatuur op <https://ijsberen-boom.netlify.app> |
 
 **Nieuw Wi-Fi-wachtwoord?** Na ± 1 min zonder verbinding start de hotspot `mod-dulcopool fallback`
@@ -81,7 +80,6 @@ In de map `esphome/`, vanaf een toestel op het Wi-Fi van de machinekamer:
 esphome run mod-dulcopool/mod-dulcopool.yaml --device mod-dulcopool.local
 ```
 
-In de ESPHome Device Builder: kopieer eerst `dulcopool-ui/` naar `/config/esphome/dulcopool-ui/`.
 Testfirmware (Modbus-scan, RS-485-test) staat in [../debugging/](../debugging/).
 
 ## 3. Hardware

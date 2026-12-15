@@ -22,7 +22,6 @@ debiet en leest de status van de pompen.
 | Startpagina van mod-dulcopool | Gewone manier: blok *Pompen* met de knoppen *Laag / Hoog* (zie [README](../../README.md)) |
 | <http://mod-pompen.local> (nu 192.168.1.107) | Eigen pagina *Debiet pompen*: grote knop *Hoog / Laag* en een overzicht van debiet, pompen, storingen en waterniveau. Zelfde login (`admin`, `web_password`) |
 | <http://mod-pompen.local/#logs> | Live logs |
-| Home Assistant | Switch *Pompen hoog debiet*, sensoren *Debiet* en *Debiet spanning*, binaire sensoren *Pomp 1/2*, *Storing 1/2*, *Waterniveau* |
 
 Schakelen kan op elke plek; de laatste opdracht geldt. De pagina's tonen altijd de echte stand van
 het relais.
@@ -68,8 +67,7 @@ esphome run mod-pompen/mod-pompen.yaml --device mod-pompen.local
 ```
 
 Via USB: `--device /dev/cu.usbserial-XXXX`. Lukt dat niet, koppel dan even de groene draad (GPIO2)
-los: het is een strapping-pin. In de ESPHome Device Builder: kopieer eerst `pompen-ui/` naar
-`/config/esphome/pompen-ui/`.
+los: het is een strapping-pin.
 
 ## 3. Hardware
 
